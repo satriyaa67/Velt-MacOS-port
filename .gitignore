@@ -7,3 +7,7 @@ Thumbs.db
 
 /crates/*/target/
 *.tmp
+# Nested standalone shim workspace build artifacts
+target/
+**/target/
+platform/macos/shims/*/Cargo.lock

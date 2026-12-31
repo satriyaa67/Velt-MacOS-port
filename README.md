@@ -1,274 +1,276 @@
 <div align="center">
 
-**English** | [简体中文](README.zh-CN.md)
+<img src="assets/velt-icon.svg" alt="Velt icon" width="104" height="104">
 
-<br>
+# Velt MacOS Port
 
-<img src="assets/velt-icon.svg" alt="Velt icon" width="76" height="76">
+**The original Velt task manager, running natively on macOS — written in Rust, with the exact same Rust-painted UI, themes and Velt+ features.**
 
-# Velt
+**English** | [Türkçe](README.tr.md) | [简体中文](README.zh-CN.md)
 
-**A fast, native Windows Task Manager built with Rust and Direct2D — with three 1:1 themes, desktop/taskbar telemetry widgets, and an optional Velt+ flagship edition.**
-
-[![Release](https://img.shields.io/github/v/release/XingLingQAQ/Velt?style=flat-square&color=111827)](https://github.com/XingLingQAQ/Velt/releases/latest)
-[![Platform](https://img.shields.io/badge/Windows-10%20%2F%2011%20(x64%20%26%20ARM64)-0078D4?style=flat-square)](https://github.com/XingLingQAQ/Velt/releases/latest)
-[![Rust](https://img.shields.io/badge/Rust-2024%20%2B%20Direct2D-DEA584?style=flat-square)](https://www.rust-lang.org/)
+[![Platform](https://img.shields.io/badge/macOS-13%2B%20(Apple%20Silicon%20%26%20Intel)-000000?style=flat-square&logo=apple)](https://github.com/satriyaa67/Velt-MacOS-port/releases/latest)
+[![Rust](https://img.shields.io/badge/Rust-2024%20Edition-DEA584?style=flat-square&logo=rust&logoColor=white)](https://www.rust-lang.org/)
+[![UI](https://img.shields.io/badge/UI-Original%20CoreGraphics%20%2B%20CoreText%20Painter-007AFF?style=flat-square)](#how-the-ui-stays-11)
 [![License](https://img.shields.io/badge/License-MIT-16A34A?style=flat-square)](LICENSE)
+[![Upstream](https://img.shields.io/badge/Original-XingLingQAQ%2FVelt%20v0.4.1-blueviolet?style=flat-square)](https://github.com/XingLingQAQ/Velt)
 
-[Download v0.4.1](https://github.com/XingLingQAQ/Velt/releases/latest) · [Screenshots](#screenshots) · [Editions & Themes](#editions--themes) · [Velt+](#velt-capabilities) · [User Guide](docs/user-guide.md) · [Build from Source](#build-from-source)
+[**Download for macOS (.dmg)**](https://github.com/satriyaa67/Velt-MacOS-port/releases/latest) · [Screenshots](#screenshots) · [Native Mapping](#native-macos-architecture) · [Build from Source](#build-from-source) · [Credits](#credits--acknowledgements)
+
+<img src="docs/showcase/macos/processes-paper-light.png" alt="Velt MacOS Port — Processes page running with live Mac telemetry" width="100%">
 
 </div>
 
-<p align="center">
-  <img src="docs/showcase/en/01-processes-light.png" alt="Velt Processes View (v0.4.0)" width="100%">
-</p>
+---
 
 ## Overview
 
-Velt is a lightweight, zero-dependency Windows Task Manager replacement written in pure Rust and rendered directly with Direct2D and DirectWrite. It combines real-time process, GPU, memory, disk, and network diagnostics with customizable desktop and taskbar telemetry widgets. The UI is implemented as one shared core with three independent theme directories — **Velt Paper**, **WinUI 3 / Fluent**, and **Neutral** — selected at compile time or, in **Velt+**, switched live at runtime.
+**Velt MacOS Port** brings [Velt](https://github.com/XingLingQAQ/Velt) (`v0.4.1`) — originally a pure-Rust, Direct2D-painted Windows task manager — to **macOS as a native Rust application**.
 
-## Key Features
+This is **not** an Electron wrapper, **not** a WebView rewrite, and **not** a UI redesign. The original Velt frontend (`crates/velt-ui`) — every page, card, table, three themes, animation curve, hit-test region, keyboard handler and icon — compiles unchanged. Only the Windows platform layer underneath was reimplemented with native macOS technologies.
 
-- **Bilingual UI (English & Simplified Chinese)**: Follows your Windows display language automatically on first launch, with instant in-app switching across all views, menus, and tooltips.
-- **Three Pixel-Accurate Themes**: Velt Paper (minimal white/dark with Cobalt Blue), WinUI 3 / Fluent (Mica-like layered surface, grouped left navigation, Fluent widgets), and Neutral (greyscale flat sheet, bordered cards, compact navigation). Every page, dialog, floating pill, and taskbar widget is themed for both light and dark modes.
-- **Process Management & Deep Inspection**: Switch between **Simple** (grouped apps with aggregated CPU/GPU/memory) and **Pro** (flat or hierarchical process tree) views. Includes WebView2 host-app attribution, semantic runtime tags, Efficiency (Eco) Mode, CPU affinity & priority controls, process-tree termination, wait-chain deadlock analysis, and Threads / Handles & Ports / Modules inspectors. Type directly in the process list to locate a process by image-name prefix, and use `*` / `?` wildcards in search.
-- **Performance & Multi-GPU / iGPU Monitoring**: 60-second graphs for CPU (overall and per-logical-processor grid), Memory composition, Physical Disks (with NVMe/ATA SMART health), per-adapter Network throughput, Multi-GPU & iGPU engines, NPU, plus 24-hour to 30-day resource history and heatmaps.
-- **Customizable Floating Pill & Taskbar Readout**: Four floating overlay styles (Compact, Card, Micro, Ring) or a docked Windows taskbar readout with Compact Single, Dual Row, and Split Dual layouts, font scaling, left/center/right alignment, and multi-monitor taskbar selection. Supports drag-to-reorder metrics, synced Upload/Download ordering, theme-aware rendering and switching animations, and automatic avoidance of custom taskbar toolbars.
-- **Memory Cleaner & Process Watchdog**: Inspect physical, committed, file cache, and kernel pool memory. Reclaim memory manually, via hotkey, threshold, or schedule across six cleanup targets; create watchdog rules and anomaly alerts for CPU spikes, memory leaks, or handle growth.
-- **File Locks & Listening Ports**: Identify processes locking files or folders via Windows Restart Manager, filter TCP/UDP listening ports (`:8080`, `TCP`, `UDP`), group listeners by app, flush DNS, and export CSV.
-- **System Integration & Verified Updates**: Optional IFEO Task Manager replacement (`Ctrl+Shift+Esc` and taskbar context menu), zero-UAC elevated autostart via Task Scheduler, `Esc` window-close support, cold-start onboarding, and SHA-256 verified in-app updates.
+| Layer | How it runs on macOS |
+| :--- | :--- |
+| **Language** | 100% Rust (edition 2024), same Cargo workspace |
+| **UI rendering** | Original `painter.rs` drawing commands executed through **CoreGraphics**, **CoreText**, **ImageIO** and presented to an AppKit `CALayer` |
+| **Window & shell** | Native **AppKit** borderless `NSWindow`, custom `NSView`, `NSStatusItem` tray icon with live metrics, native popups, dialogs, open/save panels |
+| **System telemetry** | **Mach** (`host_processor_info`, `host_statistics64`), **libproc** (`proc_pidinfo`, `proc_pid_rusage`, `proc_pidlistfds`), **IOKit** (`IOAccelerator`, storage statistics), **IOHID** Apple Silicon temperature sensors, Metal `MTLDevice`, SystemConfiguration & `nettop` CSV stream |
+| **Services & startup** | **launchd** (`LaunchDaemon` / `LaunchAgent` + `launchctl`) |
+| **Code signing trust** | **Security.framework** `SecStaticCode` (replaces Authenticode badges) |
 
-## Editions & Themes
+No WebView, no .NET, no Python runtime — just a native macOS binary (`Velt.app`).
 
-Velt uses Cargo features to compile only what an edition needs:
-
-| Edition / Theme | Feature | Contents |
-| :--- | :--- | :--- |
-| **Velt Paper** | `theme-paper` (default) | Single theme: minimal light/dark + Cobalt Blue `--peak`; top navigation bar |
-| **Velt Fluent** | `theme-fluent` | Single theme: WinUI 3 / Fluent 2, left navigation with collapse, 32px title tools, themed widgets |
-| **Velt Neutral** | `theme-neutral` | Single theme: Neutral greyscale, flat sheet, bordered cards, collapsible left navigation |
-| **Velt+** | `plus` | All three themes + runtime theme switcher with switch curtain animation + all Plus capabilities |
-
-- Single-theme builds contain **only** their theme code and hide the theme switcher automatically.
-- Fluent and Neutral support collapsing the left navigation to icon-only mode; the expanded/compact choice is persisted (`sidebar_state`) across launches.
-- Theme, sidebar state, taskbar monitor, widget layouts, and all other preferences are stored in `settings.json` under `%APPDATA%\Velt\`.
-
-### Velt+ Capabilities
-
-Velt+ is a flagship edition, not a single extra tab. Enabling `plus` unlocks:
-
-- **Theme Switcher**: Live switching between Velt Paper, Fluent, and Neutral with a synchronized theme-switch curtain, floating-pill/taskbar transition animation, light/dark/system mode, and Backdrop/Mica-linked window materials.
-- **Kernel Tab (`kernel`)**: Dedicated 8th navigation tab with themed sub-tabs:
-  - **Live ETW Diagnostics** with one-click start/stop and 30s watchdog, switching between DPC/ISR latency, process I/O & page faults, and process lifecycle views;
-  - **Driver & Kernel Pool Audit**: loaded kernel drivers (all / unsigned / third-party / Microsoft filters), Pool Tag delta comparison, and Big Pool allocations.
-- **Deep Process Controls**: `PPL` / `WinTcb` protected-process badges, per-handle **Force Close** with confirmation (via the embedded service), Token Privilege toggling, launch identity selection (Current User / Administrator / SYSTEM / TrustedInstaller), and a **Notify me when finished…** shortcut that jumps to away-alert rule configuration.
-- **Native Hardware Sensors**: CPU temperature/power/fan/voltage and GPU vendor sensors (NVML / ADL2 / IGCL), wired into Performance details and widget readouts. Optional **PawnIO** driver install with SHA-256 verification.
-- **Embedded VeltService**: Privileged diagnostics and actions run through `VeltService`, which is now built directly into `velt.exe` — there is **no separate `velt-service.exe`** to ship or depend on. Install/start/uninstall from Settings, with live privileged/read-only Named Pipe status. On Velt+ startup the app automatically detects and updates an installed service from an older build (one UAC confirmation when elevation is needed).
-- **Deep Memory List Controls**: Standby, Low-Priority Standby, Modified Page List, and Combine Pages switches integrated with the 448-cell memory scan animation and cleanup logs.
-- **Away Mode & Completion Alerts**: Idle detection, process-exit / low-load / high-temperature / high-memory rules, 8 Webhook presets with DPAPI-encrypted secrets and test delivery, plus post-trigger power actions (none / lock / sleep / hibernate / shutdown).
-- **Velt+ Onboarding**: Adds a "Drivers & Privileged Service" step explaining PawnIO and VeltService with install buttons and an immediately available Skip button.
-
-## Screenshots
-
-### Three Themes
-
-One shared core ships with three independently compilable themes; **Velt+** can switch between them live in Settings. From left to right: **Velt Paper**, **WinUI 3 / Fluent**, and **Neutral**:
-
-| Velt Paper | WinUI 3 / Fluent | Neutral |
-| :---: | :---: | :---: |
-| ![Velt Paper Processes View (v0.4.0)](docs/showcase/en/themes/paper-processes-light.png) | ![WinUI 3 / Fluent Processes View (v0.4.0)](docs/showcase/en/themes/fluent-processes-light.png) | ![Neutral Processes View (v0.4.0)](docs/showcase/en/themes/neutral-processes-light.png) |
-
-### Performance & Multi-GPU
-
-Real-time CPU utilization with kernel-time overlay, per-logical-processor toggle, and dedicated + integrated GPU monitoring.
-
-<p align="center">
-  <img src="docs/showcase/en/02-performance-light.png" alt="Velt Performance View (v0.4.0)" width="100%">
-</p>
-
-### Memory Cleaner
-
-Live physical/committed memory breakdown, kernel pools, Safe/Deep cleanup presets, and automatic threshold or periodic cleanup.
-
-<p align="center">
-  <img src="docs/showcase/en/03-memory-cleaner-light.png" alt="Velt Memory Cleaner (v0.4.0)" width="100%">
-</p>
-
-### File Locks & Listening Ports
-
-Filter listening TCP/UDP endpoints by port, protocol, or state, inspect owning processes, or switch to File Locks to unlock busy files.
-
-<p align="center">
-  <img src="docs/showcase/en/04-hunter-ports-light.png" alt="Velt Locks and Ports (v0.4.0)" width="100%">
-</p>
-
-### Widget Customization & Drag-to-Reorder Metric Editor
-
-Configure surface material, density, opacity, synced Upload/Download network speed order, and drag-to-reorder metrics for both the Floating Overlay and Taskbar Widget.
-
-<p align="center">
-  <img src="docs/showcase/en/05-settings-widgets-light.png" alt="Velt Floating Overlay and Drag-to-Reorder Metric Editor (v0.4.0)" width="100%">
-</p>
-
-### Dark Mode & System Settings
-
-Default run privileges, zero-UAC elevated autostart, IFEO Task Manager replacement, settings backup, and Velt+ driver / embedded VeltService management.
-
-<p align="center">
-  <img src="docs/showcase/en/06-settings-system-dark.png" alt="Velt Dark Mode System Settings (v0.4.0)" width="100%">
-</p>
-
-### Velt+ Kernel Tab
-
-Velt+ exclusive kernel diagnostics page: one-line verdict with Recollect / Export / Start or Pause tracing, a 60-second DPC latency timeline with a 500 μs threshold line, driver / process peak rankings, live ETW events, driver audit, and kernel memory analysis.
-
-<p align="center">
-  <img src="docs/showcase/en/08-kernel-plus-light.png" alt="Velt+ Kernel Tab (v0.4.0)" width="100%">
-</p>
-
-### Floating Overlay (Light & Dark)
-
-Four high-DPI floating styles (Compact, Card, Micro, Ring) with live CPU, memory, network, and GPU telemetry.
-
-<p align="center">
-  <img src="docs/showcase/en/07-floating-pill.png" alt="Velt Floating Overlay Styles in Light and Dark (v0.4.0)" width="520">
-</p>
-## Benchmarks
-
-Measured on Windows Server 2025 (Intel Xeon Gold 6148 16C / 15.62 GB RAM) with the lightweight single-theme build. Full methodology and raw logs are available in [docs/showcase/BENCHMARK.md](docs/showcase/BENCHMARK.md).
-
-| Metric | Velt | Windows Task Manager |
-| :--- | :---: | :---: |
-| Executable size (core single-theme build) | **~1.0 MB** (x64 1.00 MB / ARM64 883 KB) | 5.30 MB |
-| Cold start time (median of 3 runs) | **146.8 ms** | 1,935.9 ms |
-| Open-window steady private memory / working set | **28.25 MB / 61.50 MB** | 53.70 MB / 128.29 MB |
-| Working set 5s after minimizing to tray | **7.85 MB** | 144.69 MB |
-| 10s idle CPU average | **1.36%** | 5.14% |
+---
 
 ## Download & Install
 
-Grab the latest **`v0.4.1`** release from [GitHub Releases](https://github.com/XingLingQAQ/Velt/releases/latest). Every edition is available for **Windows x64 / ARM64** as an **installer (with uninstaller and Task Manager replacement wizard)** and as a **single-file portable executable**.
+Ready-to-run Apple Silicon builds are published on the **[Releases page](https://github.com/satriyaa67/Velt-MacOS-port/releases/latest)**:
 
-### Which edition should I pick?
-
-| Need | Edition | Filename suffix |
+| Edition | What's inside | Direct Download |
 | :--- | :--- | :--- |
-| Live theme switching, Kernel tab, and every Velt+ capability | **Velt+** | `-plus` |
-| Minimal white/dark + Cobalt Blue theme in the smallest binary | **Velt Paper** | `-paper` |
-| WinUI 3 / Fluent 2 interface only | **Velt Fluent** | `-fluent` |
-| Neutral greyscale interface only | **Velt Neutral** | `-neutral` |
+| **Velt+ (Recommended)** | All three themes (**Velt Paper**, **Fluent**, **Neutral**) + live theme switcher + all **Velt+** capabilities (Kernel audit, rules, webhooks, privileged service) | **[Velt-0.4.1-plus-macos.dmg](https://github.com/satriyaa67/Velt-MacOS-port/releases/download/v0.4.1-macos.1/Velt-0.4.1-plus-macos.dmg)** |
+| **Standard (Velt Paper)** | Minimal white/dark + Cobalt Blue Velt Paper theme, smallest binary | **[Velt-0.4.1-standard-macos.dmg](https://github.com/satriyaa67/Velt-MacOS-port/releases/download/v0.4.1-macos.1/Velt-0.4.1-standard-macos.dmg)** |
 
-Filename format: `velt-v0.4.1-{x64|arm64}-{paper|fluent|neutral|plus}.exe` (portable) or `velt-v0.4.1-{x64|arm64}-{paper|fluent|neutral|plus}-setup.exe` (installer).
+> **Architecture note**: Prebuilt `.dmg` files are compiled for **Apple Silicon (arm64)**. On Intel Macs, build from source with `./scripts/build-macos.sh` (one command).
 
-### v0.4.1 Release Assets
+### Install steps
 
-| Edition | x64 Installer | x64 Portable | ARM64 Installer | ARM64 Portable |
-| :--- | :--- | :--- | :--- | :--- |
-| **Velt Paper** | `velt-v0.4.1-x64-paper-setup.exe` | `velt-v0.4.1-x64-paper.exe` | `velt-v0.4.1-arm64-paper-setup.exe` | `velt-v0.4.1-arm64-paper.exe` |
-| **Velt Fluent** | `velt-v0.4.1-x64-fluent-setup.exe` | `velt-v0.4.1-x64-fluent.exe` | `velt-v0.4.1-arm64-fluent-setup.exe` | `velt-v0.4.1-arm64-fluent.exe` |
-| **Velt Neutral** | `velt-v0.4.1-x64-neutral-setup.exe` | `velt-v0.4.1-x64-neutral.exe` | `velt-v0.4.1-arm64-neutral-setup.exe` | `velt-v0.4.1-arm64-neutral.exe` |
-| **Velt+** | `velt-v0.4.1-x64-plus-setup.exe` | `velt-v0.4.1-x64-plus.exe` | `velt-v0.4.1-arm64-plus-setup.exe` | `velt-v0.4.1-arm64-plus.exe` |
+1. Download and open the `.dmg` file.
+2. Drag **`Velt.app`** into the **`Applications`** folder shortcut inside the disk image.
+3. Launch **Velt** from Launchpad, Spotlight or Applications (`open /Applications/Velt.app`).
 
-- `SHA256SUMS.txt` — SHA-256 checksums for all 16 release executables above.
+> **Gatekeeper / local signature note**: Release bundles are **ad-hoc code-signed** for local macOS execution (no paid Apple Developer certificate is bundled). If macOS Gatekeeper shows a warning on first launch, **right-click `Velt.app` → Open** once, or run:
+> ```bash
+> xattr -cr /Applications/Velt.app
+> ```
 
-> **System Requirements**: Windows 10 (1809+) or Windows 11, x64 or ARM64. No WebView2, .NET, or external runtime required.
+### Optional macOS permissions (requested by macOS only when needed)
 
-Velt+ can be downloaded directly as the `-plus` assets above; it can also be built from source with `--features plus` or `scripts/build-themes.ps1 -All`. The flagship executable is fully self-contained including the embedded VeltService.
-### Command-Line Options
+| Permission / Privilege | Why Velt uses it | Required? |
+| :--- | :--- | :--- |
+| **None** | Process list, CPU/RAM/GPU/disk/network telemetry, temperatures, ports, services, startup items, tray icon, floating pill, global hotkeys (`Carbon RegisterEventHotKey`) | **Core monitoring works out of the box** |
+| **Accessibility** (`System Settings → Privacy & Security → Accessibility`) | Inspecting/activating/moving windows of other apps (Window Spy, cross-app window controls) | Only for cross-app window control |
+| **Screen Recording** | Reading some other apps' window titles via Quartz window info | Optional, for window titles |
+| **Administrator / Root** | Installing the Velt+ privileged helper (`launchd` LaunchDaemon `com.velt.service`), full cache purge (`/usr/sbin/purge`), GPU Watt power readings (`powermetrics`) | Only for privileged Velt+ features |
 
-| Flag | Behavior |
+---
+
+## What Works on macOS
+
+- **Processes**: Real live process list (`libproc` + Mach) with native `.app` icons (`NSWorkspace`), app/background/system grouping, CPU, memory footprint (`ri_phys_footprint`), disk I/O, per-process network speed (`nettop -L 0` CSV stream), command lines & environment (`KERN_PROCARGS2`), working directory, parent tree, threads (real nanosecond CPU times, suspend/resume), priority (`setpriority`/`renice`), code-signing trust badges and uptime (PID-reuse safe).
+- **Performance**: Overall & per-core CPU load curves, Activity Monitor-style memory pressure/composition, per-disk I/O throughput (`IOBlockStorageDriver`), per-interface network throughput (`getifaddrs` + SystemConfiguration localized adapter names), Metal/IOKit GPU utilization (`Device Utilization %`, `Renderer Utilization %`, in-use memory), Apple Silicon GPU temperature and NPU/GPU engine overview, plus 30-day heatmaps & process watch rules.
+- **Startup Apps & Services**: Native **LaunchAgents / LaunchDaemons** startup management (enable, disable, delete to Trash, add new startup item) and **launchd services** page (list, start, stop, restart, enable/disable via `launchctl`).
+- **Memory Cleaner**: Real macOS memory statistics and cleanup targets (`malloc_zone_pressure_relief`, `sync`, privileged `/usr/sbin/purge`) with the original scan animation and clean logs.
+- **Hunters (File Locks & Ports)**: Listening TCP/UDP ports via native `libproc` socket descriptors (no `lsof` subprocesses), processes holding open file paths via vnode descriptors, DNS cache flush (`dscacheutil`).
+- **Widgets & Tray**: Floating desktop telemetry pill (click-through, opacity, drag/snap, styles), macOS menu-bar status item with live rendered CPU/memory icon & readouts, native popup menus.
+- **Hotkeys & Task Manager Shortcut**: Global hotkeys via **Carbon `RegisterEventHotKey`** (no Accessibility permission needed), `Ctrl+Shift+Esc` task-manager shortcut hook, `Ctrl`/`Cmd` keyboard shortcuts and native IME text input (`NSTextInputClient`).
+- **Velt+**:
+  - Live switching between all 3 themes with curtain animation.
+  - **Kernel page**: loaded kernel extensions via `kmutil` with optional `SecStaticCode` verification, real **XNU kernel zone memory** statistics via `zprint` and allocation deltas, and windowed process/kernel activity diagnostics with watchdog.
+  - **Protection & privilege inspection**: macOS code-signing/SIP status (`csops` `CS_PLATFORM_BINARY` / `CS_RESTRICT`), real code-signing entitlements per process, open file descriptors.
+  - **Alerts & Webhooks**: Away-mode idle detection (`CGEventSource`), process-exit / CPU / memory / temperature rules, 8 webhook presets delivered via native `NSURLSession`, AES-256-CBC + HMAC-SHA256 secret protection, post-alert power actions (lock, sleep, shutdown).
+  - **Privileged Service**: `VeltService` built into the same binary, installed as `launchd` daemon `com.velt.service`, serving RPC over **Unix domain sockets** (`/var/run/velt-plus-admin.sock` and policy-filtered read-only `/var/run/velt-plus-readonly.sock`) with the exact same wire protocol.
+
+---
+
+## Screenshots
+
+All screenshots below are rendered by the **actual Velt frontend** on macOS — from a live running window or fed by real `SystemCollector` telemetry captured on Apple Silicon (`Apple A18 Pro`).
+
+### Three original themes on macOS
+
+| Velt Paper (Light) | Fluent | Neutral |
+| :---: | :---: | :---: |
+| <img src="docs/showcase/macos/processes-paper-light.png" alt="Velt Paper theme on macOS" width="360"> | <img src="docs/showcase/macos/processes-fluent-light.png" alt="Fluent theme on macOS" width="360"> | <img src="docs/showcase/macos/processes-neutral-light.png" alt="Neutral theme on macOS" width="360"> |
+| **Velt Paper** — minimal light/dark + Cobalt | **Fluent** — left navigation, layered surfaces | **Neutral** — greyscale flat cards |
+
+### Apple Silicon Performance, Memory & Dark Mode
+
+| Performance (Apple A18 Pro, live cores) | Dark Mode Processes |
+| :---: | :---: |
+| <img src="docs/showcase/macos/performance-paper-light.png" alt="Performance page on Apple Silicon" width="480"> | <img src="docs/showcase/macos/processes-paper-dark.png" alt="Dark mode processes" width="480"> |
+
+| Memory Cleaner | Theme Switcher (Velt+) |
+| :---: | :---: |
+| <img src="docs/showcase/macos/memory-paper-light.png" alt="Memory cleaner on macOS" width="480"> | <img src="docs/showcase/macos/settings-appearance-dark.png" alt="Theme switcher and dark settings on macOS" width="480"> |
+
+### Velt+ Kernel Audit on macOS (real `kmutil` & `zprint` data)
+
+| Drivers (loaded kexts) | Kernel memory (XNU zones & trends) |
+| :---: | :---: |
+| <img src="docs/showcase/macos/plus-drivers.png" alt="Velt+ loaded kernel extensions on macOS" width="480"> | <img src="docs/showcase/macos/plus-pools.png" alt="Velt+ XNU kernel zone memory on macOS" width="480"> |
+
+### Real macOS window & Mac OS integration labels
+
+| Live macOS `NSWindow` surface with first-run setup wizard | Settings using `Mac OS` integration labels |
+| :---: | :---: |
+| <img src="docs/showcase/macos/live-window-onboarding.png" alt="Live Velt window on macOS with onboarding" width="480"> | <img src="docs/showcase/macos/settings-system-mac-os.png" alt="Mac OS Integration settings" width="480"> |
+
+---
+
+## Native macOS Architecture
+
+### How the UI stays 1:1
+
+Velt never used WebView — its UI is custom-painted in Rust through a Direct2D/DirectWrite drawing surface (`painter.rs`) plus `taffy` layout.
+
+Instead of rewriting 89,000 lines of UI code into SwiftUI/AppKit views (which would inevitably break pixel parity and animations), this port provides **small local Rust compatibility crates** (`platform/macos/shims/`) that expose the exact `windows` / `windows-core` / `windows-numerics` drawing types used by Velt, and execute them on top of **CoreGraphics + CoreText + ImageIO**:
+
+- Brushes, gradients (linear & radial), rounded geometry paths, SVG arcs, dashed strokes, axis-aligned clips and opacity layers map to `CGContext` / `CGPath` primitives.
+- Text layouts (`IDWriteTextFormat` / `IDWriteTextLayout`) map to `CTFramesetter` / `CTLine` with font weights, sizes, alignment, word wrapping and ellipsis trimming preserved.
+- Window bitmap surfaces are uploaded as premultiplied BGRA `CGImage` contents on the view's `CALayer` at the native Retina `backingScaleFactor` (physical pixels = points × scale factor).
+- macOS dependencies use the crate keys `velt-win-shim` / `velt-win-shim-core` / `velt-win-shim-numerics` aliased back to `windows` via `extern crate ... as windows;` so Cargo never sees two sources for the same dependency name.
+
+Because of this bridge, `painter.rs` and the theme/page code are **byte-for-byte upstream**.
+
+### Platform mapping
+
+| Original Windows implementation | Native macOS replacement |
 | :--- | :--- |
-| `--minimized` | Start silently in the system tray |
-| `--tab <0-8>` | Open directly to a tab index: `0` Processes, `1` Performance, `2` Startup, `3` Users, `4` Services, `5` Hunters, `6` Memory Cleaner, `7` Settings, `8` Kernel (Velt+ only) |
-| `--no-elevate` | Skip the startup elevation prompt for this launch |
-| `--recover-taskmgr` | Remove the IFEO Task Manager replacement (must be used alone) |
-| `--set-ifeo on\|off` | Enable/disable IFEO replacement from the installer/CLI (must be used alone) |
-| `--help` | Show the CLI help dialog |
-| `--service-install [--start]` | Velt+ only: install/update the embedded VeltService registration and optionally start it (requires Administrator) |
-| `--service-uninstall` | Velt+ only: stop and remove the embedded VeltService registration |
-| `--service-status` | Velt+ only: query VeltService SCM status |
-| `--service-console` | Velt+ only: run the embedded Named Pipe servers in foreground for debugging |
-| `--service` | Internal SCM entry point (`"velt.exe" --service`); not intended for manual launch |
+| Direct2D / DirectWrite | CoreGraphics, CoreText, ImageIO → `CALayer.contents` |
+| Win32 `HWND`, WndProc, message loop, `NotifyIcon` | AppKit `NSWindow`, custom `NSView` (`isFlipped = true`), `NSApplication` run loop, `NSStatusItem` |
+| Global hotkeys | Carbon `RegisterEventHotKey` |
+| `NtQuerySystemInformation` / Toolhelp / PDH | Mach `host_processor_info`, `host_statistics64`, `sysctl` (`kern.proc.all`), `libproc` |
+| Per-process network counters | `nettop -L 0 -P -s 1 -J bytes_in,bytes_out` CSV stream on a PTY (line-buffered) |
+| GPU counters (DXGI / PDH / NVML) | IOKit `IOAccelerator` `PerformanceStatistics` + Metal `MTLCreateSystemDefaultDevice` |
+| Disk I/O & SMART | IOKit `IOBlockStorageDriver` statistics + `diskutil -plist` + IOKit `SMARTStatus` |
+| Registry `Run` key / Startup folder / Task Scheduler | `launchd` `LaunchAgent` (`~/Library/LaunchAgents`) / `LaunchDaemon` |
+| SCM (`EnumServicesStatusEx`, etc.) | `launchd` plist scan + `launchctl print` / `bootstrap` / `bootout` / `kickstart` / `print-disabled` |
+| Authenticode (`WinVerifyTrust`) | Security.framework `SecStaticCodeCreateWithPath` & `SecStaticCodeCheckValidityWithErrors` |
+| DPAPI secret protection | Per-user 256-bit secret in `0600` Application Support key file + CommonCrypto AES-256-CBC & HMAC-SHA256 |
+| Named Pipes IPC (`PlusClient` / `PlusPipeServer`) | Unix domain sockets (`UnixListener`/`UnixStream`) with `getpeereid` and file DAC, identical binary protocol |
+| Windows Service (`velt` SCM integration) | `launchd` LaunchDaemon `com.velt.service` (`/Library/LaunchDaemons/com.velt.service.plist`) |
+| `.exe` installer (custom `velt-setup`) | Native `Velt.app` bundle + `.dmg` disk image (`scripts/build-macos.sh`, `iconutil`, `codesign`, `hdiutil`) |
+| Segoe UI / Cascadia Mono fonts | Native SF Pro (`NSFont systemFontOfSize:weight:`) / SF Mono (`monospacedSystemFontOfSize:weight:`) |
 
-## Keyboard Shortcuts
+### Honest OS boundaries (no fabricated numbers)
 
-| Shortcut | Action |
-| :--- | :--- |
-| `Ctrl+K` | Open command palette |
-| `Ctrl+F` | Focus search / filter field |
-| `Ctrl+1` – `Ctrl+7` | Switch tabs (`Ctrl+8` opens the Velt+ Kernel tab) |
-| Type letters (no input focused) | Locate the next process whose image name starts with the typed prefix on the Processes page |
-| `Ctrl+,` | Open Settings |
-| Hold `Ctrl` | Freeze process list sorting while inspecting rows |
-| `F5` | Force immediate refresh |
-| `Delete` | End selected process (with confirmation) |
-| `Esc` | Close active overlay / drawer / filter; optionally close the window (`esc_closes_window`, enabled by default) |
+macOS/XNU does not have several Windows NT kernel internals. Where no native equivalent exists, Velt's macOS backend reports honest values rather than inventing data:
+
+- **OS labels**: User-facing `"Windows"` labels in the UI and installer are shown as `"Mac OS"` (OS-agnostic strings like `time windows` or `(+n windows)` are untouched). Some technical captions that don't contain the word "Windows" (e.g. `IFEO` or `Task Scheduler` strings in the original label catalog) still carry their upstream wording.
+- **DPC/ISR & registry counters**: Windows DPC/ISR latencies and registry operation counters do not exist on XNU and remain `0` / empty.
+- **Pool tags**: Mapped to real XNU kernel memory zones (`zprint`), not Windows 4-character pool tags.
+- **PPL / TrustedInstaller / PawnIO / ADL2 / IGCL**: Windows-specific protection levels, identities and vendor driver DLLs do not apply. Apple platform binaries (`CS_PLATFORM_BINARY`) show native code-signing protection (`PP·App`); PawnIO card reports not installed; AMD/Intel vendor API lists stay empty so Apple GPUs are never mislabeled (GPU temperature/utilization is fed through native `GpuAdapterSample`).
+- **Cross-process handle close & privilege toggling**: XNU and SIP do not allow injecting into another process to close its file descriptors or rewrite its credentials at runtime; these actions return honest `AccessDenied` after verifying PID creation time.
+- **In-app updater**: Selects only trusted macOS `.dmg`/`.zip` release assets (never `.exe` files) with SHA-256 verification and `ditto`/`hdiutil` staging.
+
+---
 
 ## Build from Source
 
-Requires the Rust toolchain (Edition 2024) on Windows with the MSVC build tools.
+### Requirements
 
-```powershell
-git clone https://github.com/XingLingQAQ/Velt.git
-cd Velt
+- macOS 13 or newer (tested on macOS 27, Apple Silicon `arm64`)
+- Rust stable toolchain (edition 2024)
+- Xcode Command Line Tools (`xcode-select --install`) — full Xcode IDE is **not** required
 
-# Default single-theme build (Velt Paper)
-cargo build --release --bin velt
+### One-command build & `.app` / `.dmg` packaging
 
-# Other single-theme builds (only that theme is compiled in)
-cargo check --bin velt --no-default-features --features theme-fluent
-cargo check --bin velt --no-default-features --features theme-neutral
+Clone **this** repository and run the packaging script. It compiles the release binary, renders `Velt.icns` from the original `assets/velt-icon.svg`, writes `Info.plist`, ad-hoc code-signs `Velt.app` and optionally produces a `.dmg`:
 
-# Velt+ (all three themes + theme switcher + all Plus capabilities + embedded service)
-cargo build --release --bin velt --features plus
+```bash
+git clone https://github.com/satriyaa67/Velt-MacOS-port.git
+cd Velt-MacOS-port
 
-# Build every edition into its own dist folder
-./scripts/build-themes.ps1 -All
-# -> dist/velt-paper/velt.exe, dist/velt-fluent/velt.exe,
-#    dist/velt-neutral/velt.exe, dist/velt-plus/velt.exe
+# Build Velt+ (all themes + Plus) and create DMG -> dist/macos/plus/
+./scripts/build-macos.sh --edition plus --dmg
+
+# Build Standard Velt Paper edition and create DMG -> dist/macos/standard/
+./scripts/build-macos.sh --edition standard --dmg
+
+# Build and immediately open
+./scripts/build-macos.sh --edition plus --open
 ```
 
-Build script options: `-Theme paper|fluent|neutral`, `-All`, `-Plus`, `-Check`, `-Debug`. Each edition uses its own target directory so Cargo feature unification never leaks another theme into a single-theme build.
+| Flag | Options | Default |
+| :--- | :--- | :--- |
+| `--edition` | `standard`, `fluent`, `neutral`, `theme-all`, `plus` | `plus` |
+| `--profile` | `release`, `debug` | `release` |
+| `--out` | Output directory | `dist/macos/<edition>` |
+| `--dmg` | Also produce a distributable `.dmg` | off |
+| `--open` | Open `Velt.app` after packaging | off |
 
-Run the tests:
+Plain Cargo builds also work:
 
-```powershell
-cargo test -p velt-core -- --test-threads=4
-cargo test -p velt-state -- --test-threads=4
-cargo test -p velt-win32 --lib -- --test-threads=1
-cargo test -p velt-ui --lib --features plus -- --test-threads=4
-cargo test -p velt-app -- --test-threads=4
-cargo test -p velt-app --features plus -- --test-threads=4
+```bash
+cargo build --release -p velt-app                    # Standard (Velt Paper)
+cargo build --release -p velt-app --features plus    # Velt+ (3 themes + Plus)
 ```
 
-## Architecture
+### Running tests
 
-Velt is organized as a six-crate Cargo workspace with strict separation between Win32 telemetry, state projection, Direct2D rendering, application shell, and installer packaging:
+Upstream CI runs tests single-threaded because language and theme settings are process-global:
+
+```bash
+cargo test --workspace -- --test-threads=1
+cargo test -p velt-core --features plus --lib -- --test-threads=1
+cargo test -p velt-app --features plus --bin velt -- --test-threads=1
+cargo test -p velt-ui --lib --features plus,theme-all -- --test-threads=1
+```
+
+### Repository layout for the port
 
 ```text
-crates/
-├── velt-core   # NT/Win32 telemetry, settings, i18n, updater, plus/ (ETW, kernel audit, sensors, IPC, away alerts, memory lists, process power)
-├── velt-state  # Snapshot state store, process grouping/tree projection, history, search/wildcards, anomaly engine
-├── velt-win32  # Borderless window shell, DPI, tray, taskbar docking/UIA, multi-monitor taskbar helpers, hotkeys
-├── velt-ui     # Direct2D/DirectWrite renderer, themes/{velt_paper,fluent,neutral}, pages, floating pill & widgets
-├── velt-app    # App shell, event loop, workers, CLI & onboarding, embedded VeltService (src/service.rs)
-└── velt-setup  # Native Fluent installer/uninstaller with LZMS payload & IFEO lifecycle
+Velt-MacOS-port/
+├── platform/macos/shims/         # Local Rust crates implementing windows, windows-core, windows-numerics on CoreGraphics/CoreText
+│   ├── core/                     #   -> velt-win-shim-core    (HRESULT, PCWSTR, BOOL, w! macro)
+│   ├── numerics/                 #   -> velt-win-shim-numerics (Vector2, Matrix3x2)
+│   └── win/                      #   -> velt-win-shim         (Direct2D, DirectWrite, WindowAndMessaging on CoreGraphics)
+├── crates/velt-core/src/macos/   # Native macOS telemetry/services/process/disk/network/trust/plus backends
+├── crates/velt-core/src/collector_mac.rs # macOS SystemCollector implementation
+├── crates/velt-win32/src/mac/    # Native AppKit shell (window, input, IME, hotkeys, tray, pill, popup menus)
+├── crates/velt-ui/               # Original upstream UI (painter.rs and pages unchanged) + macOS render tests
+├── packaging/macos/Info.plist.in # App bundle metadata template
+├── scripts/build-macos.sh        # Reproducible .app / .icns / DMG build & ad-hoc codesign script
+└── docs/macos.md                 # Technical macOS backend notes
 ```
 
-The rendering path is statically dispatched through `ThemeStyle` / `ThemeTokens` and keeps hot frames free of per-frame heap allocations. All feature-gated Plus UI lives under `#[cfg(feature = "plus")]`, with `velt-ui/src/plus/` independent of theme-only modules.
+---
 
-See [docs/architecture.md](docs/architecture.md) for the themes, feature matrix, embedded service, and architecture details.
+## Credits & Acknowledgements
 
-## Documentation & Community
+> **Original project credit — please keep this attribution if you fork or redistribute.**
 
-- [Architecture](docs/architecture.md) — crate map, theme system, feature matrix, embedded VeltService, and verification commands
-- [User Guide](docs/user-guide.md) — detailed walkthrough of features, themes, Velt+, rules, shortcuts, and service management
-- [Issue Audit](docs/issue-audit.md) — latest GitHub issue verification, root causes, fixes, and test evidence
-- [Benchmark Report](docs/showcase/BENCHMARK.md) — measurement methodology and raw numbers
-- [Bug Audit](docs/bug-audit.md) / [Code Quality Audit](docs/code-quality-audit.md) — historical audit reports
-- [Contributing](CONTRIBUTING.md) — development setup and pull request guidelines
-- Community discussion: [LINUX DO](https://linux.do)
+This project is a **native macOS port** of **Velt**, created and open-sourced by:
+
+- **Original repository**: **[github.com/XingLingQAQ/Velt](https://github.com/XingLingQAQ/Velt)**
+- **Original author**: **[XingLingQAQ](https://github.com/XingLingQAQ)** and Velt contributors
+- **Upstream version ported**: **`v0.4.1`** (commit [`1c550b92bb4c5b62812413d824adb133a6b4b933`](https://github.com/XingLingQAQ/Velt/tree/1c550b92bb4c5b62812413d824adb133a6b4b933))
+- **Original license**: **MIT License** (see [LICENSE](LICENSE), copyright notice preserved verbatim)
+
+### What belongs to the original author
+
+All credit for the Velt concept, visual identity, icon artwork, UI/UX design, three themes (**Velt Paper**, **Fluent**, **Neutral**), layout engine integration, `painter.rs` drawing pipeline, pages, tables, animations, interactions, i18n catalogs, state management and Velt+ alert/rule logic belongs to **XingLingQAQ / Velt contributors**. Original upstream git history is preserved in this repository.
+
+### What this port adds
+
+The macOS platform layer: CoreGraphics/CoreText rendering bridge and compatibility shims, AppKit window/input/tray/hotkey shell, native Mach/libproc/IOKit/launchd telemetry and control modules, XNU zone and kext audit adapters, Velt+ Unix-socket service host and AppleScript/launchd privilege integration, `Mac OS` user-facing labels, `.app` bundle and `.dmg` packaging script, and macOS documentation.
+
+### Ecosystem thanks
+
+Built with the Rust ecosystem (`taffy`, `serde` / `serde_json`, etc.) and Apple system frameworks (`AppKit`, `CoreGraphics`, `CoreText`, `IOKit`, `Security`, `SystemConfiguration`, `Metal`).
+
+---
 
 ## License
 
-Released under the [MIT License](LICENSE).
+Distributed under the **MIT License**, the same license as the original [XingLingQAQ/Velt](https://github.com/XingLingQAQ/Velt) project. The original copyright notice (`Copyright (c) 2026 XingLingQAQ / Velt Contributors`) is retained in [LICENSE](LICENSE).

@@ -3,34 +3,52 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 #[path = "../../velt-core/src/autostart_task.rs"]
+#[cfg(windows)]
 pub mod autostart_task;
 
+#[cfg(windows)]
 mod config;
+#[cfg(windows)]
 pub(crate) mod i18n;
+#[cfg(windows)]
 mod ops;
+#[cfg(windows)]
 mod painter;
+#[cfg(windows)]
 mod payload;
 #[path = "../payload_codec.rs"]
+#[cfg(windows)]
 mod payload_codec;
+#[cfg(windows)]
 mod ui;
 
+#[cfg(windows)]
 use std::cell::RefCell;
+#[cfg(windows)]
 use std::ffi::c_void;
+#[cfg(windows)]
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+#[cfg(windows)]
 use windows::Win32::Graphics::Dwm::{
     DWM_WINDOW_CORNER_PREFERENCE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
     DwmExtendFrameIntoClientArea, DwmSetWindowAttribute,
 };
+#[cfg(windows)]
 use windows::Win32::Graphics::Gdi::{
     BeginPaint, EndPaint, InvalidateRect, PAINTSTRUCT, ScreenToClient,
 };
+#[cfg(windows)]
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+#[cfg(windows)]
 use windows::Win32::UI::Controls::MARGINS;
+#[cfg(windows)]
 use windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForSystem, GetDpiForWindow,
     SetProcessDpiAwarenessContext,
 };
+#[cfg(windows)]
 use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture};
+#[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::{
     CREATESTRUCTW, CS_HREDRAW, CS_VREDRAW, CreateWindowExW, DefWindowProcW, DestroyWindow,
     DispatchMessageW, GWLP_USERDATA, GetMessageW, GetSystemMetrics, GetWindowLongPtrW, HTCAPTION,
@@ -42,30 +60,39 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WM_NCCALCSIZE, WM_NCHITTEST, WM_PAINT, WM_SETCURSOR, WNDCLASSEXW, WS_MINIMIZEBOX, WS_POPUP,
     WS_SYSMENU,
 };
+#[cfg(windows)]
 use windows_core::{PCWSTR, w};
 
+#[cfg(windows)]
 use crate::config::parse_args;
+#[cfg(windows)]
 use crate::painter::SetupPainter;
+#[cfg(windows)]
 use crate::ui::{HitId, SetupUi, TITLEBAR_H, WIN_H, WIN_W, WM_APP_PROGRESS, WM_APP_WORK_DONE};
 
+#[cfg(windows)]
 type WindowState = RefCell<WindowData>;
 
+#[cfg(windows)]
 struct WindowData {
     ui: SetupUi,
     painter: SetupPainter,
     dpi: u32,
 }
 
+#[cfg(windows)]
 fn dip_x(lparam: LPARAM, dpi: u32) -> f32 {
     let raw = (lparam.0 & 0xFFFF) as i16 as f32;
     raw * 96.0 / dpi.max(96) as f32
 }
 
+#[cfg(windows)]
 fn dip_y(lparam: LPARAM, dpi: u32) -> f32 {
     let raw = ((lparam.0 >> 16) & 0xFFFF) as i16 as f32;
     raw * 96.0 / dpi.max(96) as f32
 }
 
+#[cfg(windows)]
 fn invalidate(hwnd: HWND) {
     // SAFETY: Invalidates client area for repaint.
     unsafe {
@@ -73,6 +100,7 @@ fn invalidate(hwnd: HWND) {
     }
 }
 
+#[cfg(windows)]
 fn main() -> std::process::ExitCode {
     let cli = match parse_args(std::env::args().skip(1)) {
         Ok(cli) => cli,
@@ -200,6 +228,7 @@ fn main() -> std::process::ExitCode {
     }
 }
 
+#[cfg(windows)]
 unsafe extern "system" fn wnd_proc(
     hwnd: HWND,
     msg: u32,
@@ -419,3 +448,6 @@ unsafe extern "system" fn wnd_proc(
         _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
     }
 }
+
+#[cfg(not(windows))]
+fn main() {}

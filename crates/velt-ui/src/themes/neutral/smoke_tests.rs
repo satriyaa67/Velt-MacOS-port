@@ -1,3 +1,4 @@
+#![cfg(windows)]
 //! Neutral theme smoke checks (compiled with the Velt+ switcher).
 
 #[test]

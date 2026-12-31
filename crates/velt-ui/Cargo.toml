@@ -13,9 +13,7 @@ theme-switcher = []
 theme-all = ["theme-paper", "theme-fluent", "theme-neutral", "theme-switcher"]
 plus = ["velt-core/plus"]
 
-[dependencies]
-velt-core = { workspace = true }
-velt-state = { workspace = true }
+[target.'cfg(windows)'.dependencies]
 windows = { workspace = true, features = [
     "Win32_Foundation",
     "Win32_Graphics_Direct2D",
@@ -33,7 +31,20 @@ windows = { workspace = true, features = [
 windows-core = { workspace = true }
 windows-numerics = { workspace = true }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+velt-win-shim = { path = "../../platform/macos/shims/win" }
+velt-win-shim-core = { path = "../../platform/macos/shims/core" }
+velt-win-shim-numerics = { path = "../../platform/macos/shims/numerics" }
+
+[dependencies]
+velt-core = { workspace = true }
+velt-state = { workspace = true }
+
 [dev-dependencies]
 taffy = { workspace = true, features = ["taffy_tree"] }
-windows = { workspace = true, features = ["Win32_Graphics_Imaging", "Win32_System_Com_StructuredStorage"] }
 
+[target.'cfg(windows)'.dev-dependencies]
+windows = { workspace = true, features = [
+    "Win32_Graphics_Imaging",
+    "Win32_System_Com_StructuredStorage",
+] }

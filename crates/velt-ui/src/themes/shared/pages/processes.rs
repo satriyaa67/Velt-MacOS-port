@@ -281,7 +281,7 @@ pub(crate) fn draw(ui: &mut VeltUi, state: &AppState, area: Rect, items: &[Proce
         (tr("全部", "All"), all),
         (tr("应用", "Apps"), apps),
         (tr("后台", "Background"), background),
-        ("Windows", system),
+        ("Mac OS", system),
         (tr("高占用", "High usage"), high),
     ];
     let sel_filter = match state.filter {

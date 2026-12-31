@@ -1,6 +1,6 @@
 <div align="center">
 
-[English](README.md) | **简体中文**
+[English](README.md) | [Türkçe](README.tr.md) | **简体中文**
 
 <br>
 
@@ -8,10 +8,10 @@
 
 # Velt
 
-**基于 Rust 与 Direct2D 构建的原生 Windows 任务管理器，内置三套 1:1 主题、桌面/任务栏监控组件，以及可选的 Velt+ 旗舰版。**
+**基于 Rust 与 Direct2D 构建的原生 Mac OS 任务管理器，内置三套 1:1 主题、桌面/任务栏监控组件，以及可选的 Velt+ 旗舰版。**
 
 [![Release](https://img.shields.io/github/v/release/XingLingQAQ/Velt?style=flat-square&color=111827)](https://github.com/XingLingQAQ/Velt/releases/latest)
-[![Platform](https://img.shields.io/badge/Windows-10%20%2F%2011%20(x64%20%26%20ARM64)-0078D4?style=flat-square)](https://github.com/XingLingQAQ/Velt/releases/latest)
+[![Platform](https://img.shields.io/badge/Mac%20OS-13%2B%20(ARM64%20%26%20x86__64)-0078D4?style=flat-square)](https://github.com/XingLingQAQ/Velt/releases/latest)
 [![Rust](https://img.shields.io/badge/Rust-2024%20%2B%20Direct2D-DEA584?style=flat-square)](https://www.rust-lang.org/)
 [![License](https://img.shields.io/badge/License-MIT-16A34A?style=flat-square)](LICENSE)
 
@@ -25,11 +25,11 @@
 
 ## 简介
 
-Velt 是一款零外部运行时依赖的 Windows 原生任务管理器，使用纯 Rust 编写并直接通过 Direct2D 与 DirectWrite 渲染。它集进程管理、多显卡与性能监控、内存清理、文件占用与端口排查、可定制桌面浮窗与任务栏状态栏于一体。界面采用“一套核心代码 + 多主题独立目录”的架构，内置 **Velt Paper（极简纯白/深色 + Cobalt Blue）**、**WinUI 3 / Fluent**、**Neutral（极简灰）** 三套主题，支持编译期裁剪与 Velt+ 运行时实时切换。
+Velt 是一款零外部运行时依赖的 Mac OS 原生任务管理器，使用纯 Rust 编写并直接通过 Direct2D 与 DirectWrite 渲染。它集进程管理、多显卡与性能监控、内存清理、文件占用与端口排查、可定制桌面浮窗与任务栏状态栏于一体。界面采用“一套核心代码 + 多主题独立目录”的架构，内置 **Velt Paper（极简纯白/深色 + Cobalt Blue）**、**WinUI 3 / Fluent**、**Neutral（极简灰）** 三套主题，支持编译期裁剪与 Velt+ 运行时实时切换。
 
 ## 核心特性
 
-- **中英双语界面**：首次启动跟随 Windows 系统语言，支持应用内即时切换简体中文与 English，覆盖全部页面、菜单与提示。
+- **中英双语界面**：首次启动跟随 Mac OS 系统语言，支持应用内即时切换简体中文与 English，覆盖全部页面、菜单与提示。
 - **三套像素级主题**：Velt Paper（极简纯白/深色 + Cobalt Blue `--peak`）、WinUI 3 / Fluent（Mica 风格分层表面、分组左侧导航、Fluent 组件）、Neutral（极简灰平面卡片、描边控件、紧凑导航）。三套主题均完整覆盖浅色/深色模式下的所有页面、弹窗、桌面浮窗与任务栏状态栏。
 - **进程管理与深度洞察**：普通模式（按应用聚合）与专业模式（平铺/进程树）自由切换；内置 WebView2 宿主归属、运行时语义标签（Node.js、Python、Java、WSL、Chromium）、效率模式（EcoQoS）、CPU 相关性与优先级、结束进程树、等待链死锁分析，以及线程 / 句柄与端口 / 模块检查器。进程列表支持**无焦点直接键入定位**（输入 `ko` 即可定位 `ko` 开头进程）及 `*` / `?` 通配符搜索。
 - **性能与多 GPU / 核显监控**：60 秒实时曲线覆盖 CPU（总体与逻辑处理器矩阵）、内存组成、物理磁盘（含 NVMe/ATA SMART）、分网卡吞吐、多独立显卡与核显引擎、NPU，以及 24 小时至 30 天历史趋势与热力图。
@@ -147,33 +147,31 @@ Velt+ 独有的内核诊断页：顶部一句话结论与“重新统计 / 导�
 
 ## 下载与安装
 
-前往 [GitHub Releases](https://github.com/XingLingQAQ/Velt/releases/latest) 获取最新 **`v0.4.1`** 版本。每个版本均提供 **Windows x64 / ARM64** 的 **安装包（含卸载程序与任务管理器替换向导）** 和 **单文件便携版**。
+通过 `./scripts/build-macos.sh` 可在 `dist/macos/` 下生成原生 Mac OS 安装产物。每个产物均包含原生 `Velt.app` 应用包（纯 Rust 实现，无需 WebView 或外部运行时），以及内含 `Velt.app` 和 `/Applications` 快捷方式的 `.dmg` 磁盘映像。
+
+- **Velt+ 安装映像**：`dist/macos/plus/Velt-0.4.1-plus-macos.dmg`
+- **标准版（Velt Paper）安装映像**：`dist/macos/standard/Velt-0.4.1-standard-macos.dmg`
+
+安装方法：打开 `.dmg` 后将 `Velt.app` 拖入 `/Applications` 文件夹（或将 `dist/macos/` 中的 `Velt.app` 直接复制过去），随后通过 `open Velt.app` 或在启动台 / 访达中启动。若本机 ad-hoc 签名的应用从其他电脑拷贝后被 Gatekeeper 拦截，请右键点击 `Velt.app` 选择 **打开**，或执行 `xattr -cr /Applications/Velt.app`。
 
 ### 选哪个版本？
 
-| 需求 | 推荐版本 | 文件名标识 |
+| 需求 | 推荐版本 | 构建脚本参数 |
 | :--- | :--- | :--- |
-| 三套主题实时切换、内核页与全部 Velt+ 能力 | **Velt+** | `-plus` |
-| 只要极简纯白 / 深色 + Cobalt Blue 主题，追求最小体积 | **Velt Paper** | `-paper` |
-| 只要 WinUI 3 / Fluent 2 界面 | **Velt Fluent** | `-fluent` |
-| 只要极简灰 Neutral 界面 | **Velt Neutral** | `-neutral` |
+| 三套主题实时切换、内核页与全部 Velt+ 能力 | **Velt+** | `--edition plus` |
+| 只要极简纯白 / 深色 + Cobalt Blue 主题，追求最小体积 | **Velt Paper（标准版）** | `--edition standard` |
+| 只要 WinUI 3 / Fluent 2 界面 | **Velt Fluent** | `--edition fluent` |
+| 只要极简灰 Neutral 界面 | **Velt Neutral** | `--edition neutral` |
 
-文件名格式：`velt-v0.4.1-{x64|arm64}-{paper|fluent|neutral|plus}.exe`（便携版）或 `velt-v0.4.1-{x64|arm64}-{paper|fluent|neutral|plus}-setup.exe`（安装版）。
+一键构建应用包与 DMG 安装映像：
 
-### v0.4.1 下载文件一览
+```bash
+./scripts/build-macos.sh --edition plus --dmg
+./scripts/build-macos.sh --edition standard --dmg
+```
 
-| 版本 | x64 安装版 | x64 便携版 | ARM64 安装版 | ARM64 便携版 |
-| :--- | :--- | :--- | :--- | :--- |
-| **Velt Paper** | `velt-v0.4.1-x64-paper-setup.exe` | `velt-v0.4.1-x64-paper.exe` | `velt-v0.4.1-arm64-paper-setup.exe` | `velt-v0.4.1-arm64-paper.exe` |
-| **Velt Fluent** | `velt-v0.4.1-x64-fluent-setup.exe` | `velt-v0.4.1-x64-fluent.exe` | `velt-v0.4.1-arm64-fluent-setup.exe` | `velt-v0.4.1-arm64-fluent.exe` |
-| **Velt Neutral** | `velt-v0.4.1-x64-neutral-setup.exe` | `velt-v0.4.1-x64-neutral.exe` | `velt-v0.4.1-arm64-neutral-setup.exe` | `velt-v0.4.1-arm64-neutral.exe` |
-| **Velt+** | `velt-v0.4.1-x64-plus-setup.exe` | `velt-v0.4.1-x64-plus.exe` | `velt-v0.4.1-arm64-plus-setup.exe` | `velt-v0.4.1-arm64-plus.exe` |
+> **系统要求**：Mac OS 13 或更高版本，支持 Apple Silicon (ARM64) 与 Intel (x86_64)。无需 WebView、.NET 或其他运行库。
 
-- `SHA256SUMS.txt`：以上全部 16 个 exe 的 SHA-256 校验清单。
-
-> **系统要求**：Windows 10 (1809+) 或 Windows 11，支持 x64 与 ARM64，无需 WebView2、.NET 或其他运行库。
-
-Velt+ 版本可直接下载上面的 `-plus` 文件；也可从源码以 `--features plus` 或 `scripts/build-themes.ps1 -All` 构建；旗舰版可执行文件内置 VeltService，单文件即可使用全部能力。
 ### 命令行参数
 
 | 参数 | 行为 |
@@ -206,39 +204,36 @@ Velt+ 版本可直接下载上面的 `-plus` 文件；也可从源码以 `--feat
 
 ## 从源码构建
 
-需要在 Windows 环境中安装 Rust 工具链（Edition 2024）与 MSVC 构建工具。
+需要在 Mac OS 13 或更高版本环境中安装 Rust 工具链（Edition 2024）与 Xcode Command Line Tools。
 
-```powershell
+```bash
 git clone https://github.com/XingLingQAQ/Velt.git
 cd Velt
 
-# 默认单主题版本（Velt Paper）
-cargo build --release --bin velt
+# 默认标准版构建（Velt Paper）
+cargo build --release -p velt-app
 
 # 其余单主题版本（仅编入当前主题）
-cargo check --bin velt --no-default-features --features theme-fluent
-cargo check --bin velt --no-default-features --features theme-neutral
+cargo check -p velt-app --no-default-features --features theme-fluent
+cargo check -p velt-app --no-default-features --features theme-neutral
 
-# Velt+（三套主题 + 主题切换器 + 全部 Plus 能力 + 内嵌 VeltService）
-cargo build --release --bin velt --features plus
+# Velt+（三套主题 + 主题切换器 + 全部 Plus 能力）
+cargo build --release -p velt-app --features plus
 
-# 一键构建全部版本到独立输出目录
-./scripts/build-themes.ps1 -All
-# -> dist/velt-paper/velt.exe、dist/velt-fluent/velt.exe、
-#    dist/velt-neutral/velt.exe、dist/velt-plus/velt.exe
+# 构建并打包 Velt.app（加 --dmg 可同时生成 DMG 安装映像）
+./scripts/build-macos.sh --edition plus
+./scripts/build-macos.sh --edition standard --dmg
 ```
 
-构建脚本参数：`-Theme paper|fluent|neutral`、`-All`、`-Plus`、`-Check`、`-Debug`。每个版本使用独立 target 目录，避免 Cargo feature 合并把其他主题或 Plus 能力带入单主题产物。
+构建脚本参数：`--edition standard|fluent|neutral|theme-all|plus`、`--profile release|debug`、`--out DIR`、`--dmg`、`--open`。产物输出至 `dist/macos/<edition>/Velt.app`。
 
-运行测试：
+运行测试（与上游 CI 一致使用单线程）：
 
-```powershell
-cargo test -p velt-core -- --test-threads=4
-cargo test -p velt-state -- --test-threads=4
-cargo test -p velt-win32 --lib -- --test-threads=1
-cargo test -p velt-ui --lib --features plus -- --test-threads=4
-cargo test -p velt-app -- --test-threads=4
-cargo test -p velt-app --features plus -- --test-threads=4
+```bash
+cargo test --workspace -- --test-threads=1
+cargo test -p velt-core --features plus --lib -- --test-threads=1
+cargo test -p velt-app --features plus --bin velt -- --test-threads=1
+cargo test -p velt-ui --lib --features plus,theme-all -- --test-threads=1
 ```
 
 ## 项目架构

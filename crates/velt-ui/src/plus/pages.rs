@@ -2677,7 +2677,7 @@ pub(crate) fn protection_badge(
     let signer = match prot.signer {
         ProtectionSigner::WinTcb => "WinTcb",
         ProtectionSigner::Antimalware => "Antimalware",
-        ProtectionSigner::Windows => "Windows",
+        ProtectionSigner::Windows => "Mac OS",
         ProtectionSigner::Lsa => "Lsa",
         ProtectionSigner::WinSystem => "WinSystem",
         ProtectionSigner::CodeGen => "CodeGen",
@@ -2738,8 +2738,8 @@ fn memory_list_items() -> [(&'static str, &'static str, u8); 4] {
         (
             tr_en_zh("Clear standby list", "清空待机列表"),
             tr_en_zh(
-                "Releases cached pages Windows keeps for reuse.",
-                "释放 Windows 留待复用的缓存页。",
+                "Releases cached pages Mac OS keeps for reuse.",
+                "释放 Mac OS 留待复用的缓存页。",
             ),
             4,
         ),
@@ -2762,8 +2762,8 @@ fn memory_list_items() -> [(&'static str, &'static str, u8); 4] {
         (
             tr_en_zh("Combine identical pages", "合并相同页面"),
             tr_en_zh(
-                "Lets Windows share identical memory pages.",
-                "让 Windows 共享内容相同的内存页。",
+                "Lets Mac OS share identical memory pages.",
+                "让 Mac OS 共享内容相同的内存页。",
             ),
             130,
         ),

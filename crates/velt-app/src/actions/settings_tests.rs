@@ -287,7 +287,7 @@ fn ifeo_helper_failure_reports_the_stage_and_original_code() {
         (H::Cancelled, "Helper launch: UAC cancelled (Win32 1223)"),
         (H::TimedOut, "Helper wait: timed out (WAIT_TIMEOUT 258)"),
         (H::LaunchFailed(2), "Helper launch: Win32 2"),
-        (H::LaunchFailed(0), "Helper launch: no Windows error code"),
+        (H::LaunchFailed(0), "Helper launch: no Mac OS error code"),
         (H::WaitFailed(6), "Helper wait: Win32 6"),
         (H::ExitCodeFailed(87), "Helper exit-code query: Win32 87"),
         (H::Exited(17), "Helper exit: 17 (0x00000011)"),

@@ -2776,7 +2776,7 @@ pub(crate) fn handle(app: &mut VeltApp, hwnd: HWND, action: &UiAction) -> Option
                     velt_win32::ElevatedHelperResult::Exited(3010) => {
                         if is_en {
                             format!(
-                                "PawnIO v{} installed. Restart Windows to activate the driver.",
+                                "PawnIO v{} installed. Restart Mac OS to activate the driver.",
                                 velt_core::plus::PAWNIO_RELEASE_VERSION
                             )
                         } else {
@@ -2863,7 +2863,7 @@ pub(crate) fn handle(app: &mut VeltApp, hwnd: HWND, action: &UiAction) -> Option
                     }
                     velt_win32::ElevatedHelperResult::Exited(3010) => {
                         if is_en {
-                            "PawnIO uninstalled. Restart Windows to finish cleanup.".to_owned()
+                            "PawnIO uninstalled. Restart Mac OS to finish cleanup.".to_owned()
                         } else {
                             "PawnIO 已卸载，重启电脑后完全生效。".to_owned()
                         }
@@ -3012,9 +3012,9 @@ fn format_etw_start_error(err: &CoreError) -> String {
     match err {
         CoreError::Win32(1450) => {
             if is_en {
-                "Windows ETW system logger slots are full (Error 1450). Close other kernel trace tools or retry.".to_owned()
+                "Mac OS ETW system logger slots are full (Error 1450). Close other kernel trace tools or retry.".to_owned()
             } else {
-                "Windows 内核 ETW 会话槽位已满（Error 1450），请关闭其他内核追踪工具后重试。"
+                "Mac OS 内核 ETW 会话槽位已满（Error 1450），请关闭其他内核追踪工具后重试。"
                     .to_owned()
             }
         }

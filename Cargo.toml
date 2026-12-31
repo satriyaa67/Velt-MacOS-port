@@ -8,17 +8,32 @@ members = [
     "crates/velt-app",
     "crates/velt-setup",
 ]
+default-members = [
+    "crates/velt-core",
+    "crates/velt-state",
+    "crates/velt-win32",
+    "crates/velt-ui",
+    "crates/velt-app",
+]
+exclude = [
+    "platform/macos/shims/core",
+    "platform/macos/shims/numerics",
+    "platform/macos/shims/win",
+]
 
 [workspace.package]
 version = "0.4.1"
 edition = "2024"
 license = "MIT"
+repository = "https://github.com/satriyaa67/Velt-MacOS-port"
+homepage = "https://github.com/satriyaa67/Velt-MacOS-port"
 
 [workspace.dependencies]
 windows = "0.62"
 windows-core = "0.62"
 windows-numerics = "0.3"
 taffy = { version = "0.7", default-features = false, features = ["std", "flexbox"] }
+serde_json = "1"
 
 velt-core = { path = "crates/velt-core" }
 velt-state = { path = "crates/velt-state" }

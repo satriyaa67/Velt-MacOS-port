@@ -2152,8 +2152,8 @@ fn taskbar_rows() -> [(&'static str, &'static str); 8] {
         (
             tr("在任务栏显示读数", "Show taskbar readout"),
             tr(
-                "把实时读数嵌入 Windows 任务栏",
-                "Embed live readouts into the Windows taskbar",
+                "把实时读数嵌入 Mac OS 任务栏",
+                "Embed live readouts into the Mac OS taskbar",
             ),
         ),
         (

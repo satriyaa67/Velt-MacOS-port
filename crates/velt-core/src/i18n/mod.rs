@@ -12,6 +12,7 @@ mod zh_cn;
 
 use std::sync::atomic::{AtomicU8, Ordering};
 
+#[cfg(windows)]
 use windows::Win32::Globalization::GetUserDefaultUILanguage;
 
 pub use en_us::EN_US;
@@ -133,10 +134,20 @@ pub const fn resolve_lang_id(lang_id: u16) -> ResolvedLang {
 }
 
 /// Detects the current Windows user UI language.
+#[cfg(windows)]
 pub fn detect_system_language() -> ResolvedLang {
     // SAFETY: GetUserDefaultUILanguage takes no pointers and returns the current user UI LANGID.
     let lang_id = unsafe { GetUserDefaultUILanguage() };
     resolve_lang_id(lang_id)
+}
+
+#[cfg(target_os = "macos")]
+pub fn detect_system_language() -> ResolvedLang {
+    if crate::macos::ffi::detect_language_zh() {
+        ResolvedLang::ZhCn
+    } else {
+        ResolvedLang::EnUs
+    }
 }
 
 static CURRENT_LANG: AtomicU8 = AtomicU8::new(ResolvedLang::ZhCn as u8);

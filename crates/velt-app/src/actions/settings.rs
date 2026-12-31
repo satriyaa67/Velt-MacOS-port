@@ -82,9 +82,9 @@ fn normal_startup_error(action: &str, error: CoreError) -> String {
 
 fn elevated_startup_error(error: velt_core::autostart_task::TaskQueryError) -> String {
     let s = velt_core::i18n::strings();
-    let hint = if error.code == windows::Win32::Foundation::ERROR_ALREADY_EXISTS.to_hresult() {
+    let hint = if error.code.0 == windows::Win32::Foundation::ERROR_ALREADY_EXISTS.to_hresult().0 {
         s.app.settings_hint_other_location_or_acct
-    } else if error.code == windows::Win32::Foundation::ERROR_ACCESS_DENIED.to_hresult() {
+    } else if error.code.0 == windows::Win32::Foundation::ERROR_ACCESS_DENIED.to_hresult().0 {
         s.app.settings_hint_restart_admin
     } else {
         s.app.settings_hint_reopen
@@ -1951,7 +1951,7 @@ fn ifeo_error_code(error: &CoreError) -> String {
 
 fn ifeo_helper_failure(stage: &str, code: u32) -> String {
     if code == 0 {
-        format!("Helper {stage}: no Windows error code")
+        format!("Helper {stage}: no Mac OS error code")
     } else {
         format!("Helper {stage}: Win32 {code}")
     }

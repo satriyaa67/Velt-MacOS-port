@@ -5,7 +5,9 @@ use std::io::{BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+#[cfg(windows)]
 use windows::Win32::Foundation::{FILETIME, SYSTEMTIME};
+#[cfg(windows)]
 use windows::Win32::System::Time::{
     DYNAMIC_TIME_ZONE_INFORMATION, FileTimeToSystemTime, SystemTimeToFileTime,
     SystemTimeToTzSpecificLocalTimeEx,
@@ -113,9 +115,25 @@ pub fn local_utc_offset_secs(unix_secs: u64) -> i64 {
 }
 
 fn local_unix_secs(unix_secs: u64) -> i64 {
-    local_unix_secs_in_zone(unix_secs, None)
+    #[cfg(windows)]
+    {
+        local_unix_secs_in_zone(unix_secs, None)
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let t = unix_secs.min(i64::MAX as u64) as libc::time_t;
+        unsafe {
+            let mut tm: libc::tm = std::mem::zeroed();
+            if libc::localtime_r(&t, &mut tm).is_null() {
+                unix_secs.min(i64::MAX as u64) as i64
+            } else {
+                (unix_secs as i64).saturating_add(tm.tm_gmtoff)
+            }
+        }
+    }
 }
 
+#[cfg(windows)]
 fn local_unix_secs_in_zone(unix_secs: u64, zone: Option<&DYNAMIC_TIME_ZONE_INFORMATION>) -> i64 {
     const EPOCH_DIFF_SECS: u64 = 11_644_473_600;
     let ft_ticks = unix_secs
@@ -589,6 +607,7 @@ mod tests {
         assert_eq!(store.len(), 1);
     }
 
+    #[cfg(windows)]
     #[test]
     fn timestamp_conversion_observes_daylight_saving_rules() {
         let mut zone = DYNAMIC_TIME_ZONE_INFORMATION {

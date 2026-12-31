@@ -45,7 +45,7 @@ impl std::fmt::Display for PayloadDecodeError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Empty => write!(f, "Embedded application payload is empty"),
-            Self::InitFailed => write!(f, "Failed to initialize Windows LZMS decompressor"),
+            Self::InitFailed => write!(f, "Failed to initialize Mac OS LZMS decompressor"),
             Self::SizeMismatch { expected, actual } => write!(
                 f,
                 "Failed to decompress payload (expected {expected} bytes, got {actual} bytes)"

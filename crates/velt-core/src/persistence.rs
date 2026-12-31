@@ -34,7 +34,7 @@ pub fn atomic_write_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
     result
 }
 
-#[cfg(test)]
+#[cfg(all(test, windows))]
 mod tests {
     use super::*;
     use std::os::windows::fs::OpenOptionsExt;

@@ -142,7 +142,7 @@ fn print_help() {
     println!("  Read-only pipe: {PLUS_READONLY_PIPE_NAME}");
     println!("Usage:");
     println!(
-        "  velt.exe {SERVICE_RUN_FLAG}                      Run as Windows Service (invoked by SCM)"
+        "  velt.exe {SERVICE_RUN_FLAG}                      Run as Mac OS Service (invoked by SCM)"
     );
     println!(
         "  velt.exe {SERVICE_CONSOLE_FLAG}            Run Named Pipe servers in foreground console"
@@ -417,7 +417,7 @@ fn run_as_service() -> Result<(), String> {
             let code = err.code().0 as u32 & 0xffff;
             if code == ERROR_FAILED_SERVICE_CONTROLLER_CONNECT.0 {
                 Err(
-                    "velt.exe must be started with --service by Windows Service Control Manager, or run with --service-console."
+                    "velt.exe must be started with --service by Mac OS Service Control Manager, or run with --service-console."
                         .to_owned(),
                 )
             } else {

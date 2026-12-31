@@ -3743,6 +3743,6 @@ impl fmt::Display for PillRate {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, windows))]
 #[path = "pill_tests.rs"]
 mod tests;

@@ -15,6 +15,24 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "36119f3a540b086b4e436bb2b588cf98a68863470e0e880f4d0842f112a3183a"
 
 [[package]]
+name = "itoa"
+version = "1.0.19"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
+
+[[package]]
+name = "libc"
+version = "0.2.192"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
+
+[[package]]
+name = "memchr"
+version = "2.8.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
+
+[[package]]
 name = "proc-macro2"
 version = "1.0.107"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -60,6 +78,19 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+]
+
+[[package]]
+name = "serde_json"
+version = "1.0.158"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "32677bed4724cf5acfc0a6e253be59bdf934239bd35e0e5f7c67966db69bf39a"
+dependencies = [
+ "itoa",
+ "memchr",
+ "serde",
+ "serde_core",
+ "zmij",
 ]
 
 [[package]]
@@ -115,9 +146,11 @@ checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
 name = "velt-app"
 version = "0.4.1"
 dependencies = [
+ "libc",
  "velt-core",
  "velt-state",
  "velt-ui",
+ "velt-win-shim",
  "velt-win32",
  "windows",
 ]
@@ -126,6 +159,8 @@ dependencies = [
 name = "velt-core"
 version = "0.4.1"
 dependencies = [
+ "libc",
+ "serde_json",
  "windows",
 ]
 
@@ -152,16 +187,38 @@ dependencies = [
  "taffy",
  "velt-core",
  "velt-state",
+ "velt-win-shim",
+ "velt-win-shim-core",
+ "velt-win-shim-numerics",
  "windows",
  "windows-core",
  "windows-numerics",
 ]
 
 [[package]]
+name = "velt-win-shim"
+version = "0.4.1"
+dependencies = [
+ "velt-win-shim-core",
+ "velt-win-shim-numerics",
+]
+
+[[package]]
+name = "velt-win-shim-core"
+version = "0.4.1"
+
+[[package]]
+name = "velt-win-shim-numerics"
+version = "0.4.1"
+
+[[package]]
 name = "velt-win32"
 version = "0.4.1"
 dependencies = [
+ "libc",
  "velt-core",
+ "velt-win-shim",
+ "velt-win-shim-core",
  "windows",
  "windows-core",
 ]
@@ -281,3 +338,9 @@ checksum = "3949bd5b99cafdf1c7ca86b43ca564028dfe27d66958f2470940f73d86d75b37"
 dependencies = [
  "windows-link",
 ]
+
+[[package]]
+name = "zmij"
+version = "1.0.23"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"

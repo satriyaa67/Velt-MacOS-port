@@ -8,7 +8,7 @@ license.workspace = true
 default = []
 plus = []
 
-[dependencies]
+[target.'cfg(windows)'.dependencies]
 windows = { workspace = true, features = [
     "Win32_Devices_DeviceAndDriverInstallation",
     "Win32_Devices_Properties",
@@ -55,3 +55,7 @@ windows = { workspace = true, features = [
     "Win32_UI_Shell_Common",
     "Win32_UI_WindowsAndMessaging",
 ] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"
+serde_json = { workspace = true }

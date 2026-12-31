@@ -3443,6 +3443,6 @@ impl VectorCanvas<'_> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, windows))]
 #[path = "painter_tests.rs"]
 mod tests;

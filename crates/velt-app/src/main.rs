@@ -1,6 +1,9 @@
 //! Velt Task Manager desktop binary wiring `velt-core`, `velt-state`, `velt-win32`, and `velt-ui`.
 
-#![windows_subsystem = "windows"]
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
+#[cfg(target_os = "macos")]
+extern crate velt_win_shim as windows;
 
 mod actions;
 mod app_ctor;
@@ -11,6 +14,7 @@ mod app_widgets;
 mod maintenance;
 mod pill_handler;
 #[cfg(feature = "plus")]
+#[cfg_attr(target_os = "macos", path = "service_macos.rs")]
 mod service;
 mod window_handler;
 mod worker;

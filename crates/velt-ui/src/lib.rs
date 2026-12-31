@@ -3,6 +3,13 @@
 //! Renders the main window, virtualized tables, performance charts, and floating pill
 //! with hardware-first Direct2D and automatic software rasterization fallback.
 
+#[cfg(target_os = "macos")]
+extern crate velt_win_shim as windows;
+#[cfg(target_os = "macos")]
+extern crate velt_win_shim_core as windows_core;
+#[cfg(target_os = "macos")]
+extern crate velt_win_shim_numerics as windows_numerics;
+
 pub mod components;
 pub mod menu;
 pub mod painter;
@@ -12,6 +19,10 @@ pub mod plus;
 pub mod theme;
 pub mod themes;
 
+#[cfg(windows)]
+mod accessibility;
+#[cfg(target_os = "macos")]
+#[path = "accessibility_mac.rs"]
 mod accessibility;
 mod animations;
 mod brand_icon;
@@ -37,10 +48,12 @@ mod ui_misc;
 mod ui_shell;
 mod ui_state_ops;
 
-#[cfg(test)]
+#[cfg(all(test, windows))]
 mod allocation_tests;
-#[cfg(test)]
+#[cfg(all(test, windows))]
 mod settings_audit_screenshots;
+#[cfg(all(test, target_os = "macos"))]
+mod render_macos_tests;
 use velt_core::Fixed;
 #[cfg(test)]
 use velt_core::{SessionState, StartupSource, now_unix_secs};

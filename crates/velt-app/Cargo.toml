@@ -22,6 +22,8 @@ velt-core = { workspace = true }
 velt-state = { workspace = true }
 velt-win32 = { workspace = true }
 velt-ui = { workspace = true, default-features = false }
+
+[target.'cfg(windows)'.dependencies]
 windows = { workspace = true, features = [
     "Win32_Foundation",
     "Win32_System_Console",
@@ -29,4 +31,6 @@ windows = { workspace = true, features = [
     "Win32_UI_WindowsAndMessaging",
 ] }
 
-
+[target.'cfg(target_os = "macos")'.dependencies]
+velt-win-shim = { path = "../../platform/macos/shims/win" }
+libc = "0.2"

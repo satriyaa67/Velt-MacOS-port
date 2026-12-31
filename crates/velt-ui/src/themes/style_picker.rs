@@ -125,8 +125,8 @@ fn copy_for(id: ThemeId) -> (&'static str, &'static str) {
         crate::themes::ThemeStyle::Fluent => (
             "WinUI 3",
             tr(
-                "左侧导航，Windows 11 的材质与控件",
-                "Side navigation with Windows 11 materials and controls",
+                "左侧导航，Mac OS 11 的材质与控件",
+                "Side navigation with Mac OS 11 materials and controls",
             ),
         ),
         _ => (

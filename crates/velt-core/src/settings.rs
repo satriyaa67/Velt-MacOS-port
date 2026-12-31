@@ -1,22 +1,35 @@
 //! User preferences, missing-field defaults, and JSON persistence.
 
+#[cfg(windows)]
 use std::os::windows::ffi::OsStrExt;
 use std::path::PathBuf;
 
+#[cfg(windows)]
 use windows::Win32::System::Registry::{
     HKEY_CURRENT_USER, KEY_QUERY_VALUE, KEY_SET_VALUE, REG_DWORD, REG_SZ, REG_VALUE_TYPE,
     RegDeleteValueW, RegQueryValueExW,
 };
+#[cfg(windows)]
 use windows::core::{PCWSTR, w};
 
 use crate::i18n::Language;
+#[cfg(windows)]
 use crate::registry::{self, RegistryKey, decode_string, io_error};
 use crate::{CoreError, HotkeyConfig, MemoryCleanTargets};
 
+#[cfg(target_os = "macos")]
+fn io_error(error: std::io::Error) -> CoreError {
+    CoreError::Win32(error.raw_os_error().unwrap_or(1).unsigned_abs())
+}
+
+#[cfg(windows)]
 const RUN_KEY: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
+#[cfg(windows)]
 const PERSONALIZE_KEY: PCWSTR =
     w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize");
+#[cfg(windows)]
 const APPS_USE_LIGHT_THEME_VALUE: PCWSTR = w!("AppsUseLightTheme");
+#[cfg(windows)]
 const SYSTEM_USES_LIGHT_THEME_VALUE: PCWSTR = w!("SystemUsesLightTheme");
 
 /// Largest persisted startup-page index supported by this edition.
@@ -977,12 +990,28 @@ pub(crate) fn migrate_legacy_data_dir(velt_dir: &std::path::Path, legacy_dir: &s
     }
 }
 
+#[cfg(windows)]
 pub fn app_data_dir() -> Option<PathBuf> {
     let dir = std::env::var_os("APPDATA")?;
     let velt_dir = PathBuf::from(&dir).join("Velt");
     let legacy_dir = PathBuf::from(&dir).join("Pulse");
     migrate_legacy_data_dir(&velt_dir, &legacy_dir);
     Some(velt_dir)
+}
+
+#[cfg(target_os = "macos")]
+pub fn app_data_dir() -> Option<PathBuf> {
+    let home = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .or_else(|| unsafe {
+            let pw = libc::getpwuid(libc::geteuid());
+            if pw.is_null() || (*pw).pw_dir.is_null() {
+                None
+            } else {
+                Some(PathBuf::from(std::ffi::CStr::from_ptr((*pw).pw_dir).to_string_lossy().into_owned()))
+            }
+        })?;
+    Some(home.join("Library").join("Application Support").join("Velt"))
 }
 
 pub fn settings_file_path() -> Option<PathBuf> {
@@ -1031,6 +1060,7 @@ fn needs_run_at_startup_sync(value_name: &str, command: &str, exe: &std::path::P
 }
 
 /// Migrates legacy `Run` autostart entries for this executable so logon starts minimized.
+#[cfg(windows)]
 pub fn sync_run_at_startup_if_needed() {
     let Ok(exe) = std::env::current_exe() else {
         return;
@@ -1059,6 +1089,7 @@ fn unmarked_login_command(command: &str, exe: &std::path::Path) -> bool {
 
 /// Old unmarked login commands are indistinguishable from a manual launch.
 /// Fail closed until the normal startup migration has stamped the Run entry.
+#[cfg(windows)]
 pub fn has_unmarked_login_command() -> Result<bool, CoreError> {
     let exe = std::env::current_exe().map_err(io_error)?;
     let Some(key) = RegistryKey::open(HKEY_CURRENT_USER, RUN_KEY, KEY_QUERY_VALUE)? else {
@@ -1076,6 +1107,7 @@ pub fn has_unmarked_login_command() -> Result<bool, CoreError> {
 }
 
 /// Missing entries are off; registry and executable-path failures remain errors.
+#[cfg(windows)]
 pub fn is_run_at_startup() -> Result<bool, CoreError> {
     let exe = std::env::current_exe().map_err(io_error)?;
     let Some(key) = RegistryKey::open(HKEY_CURRENT_USER, RUN_KEY, KEY_QUERY_VALUE)? else {
@@ -1091,6 +1123,7 @@ pub fn is_run_at_startup() -> Result<bool, CoreError> {
     Ok(false)
 }
 
+#[cfg(windows)]
 pub fn set_run_at_startup(enable: bool) -> Result<(), CoreError> {
     let exe = std::env::current_exe().map_err(io_error)?;
     if enable {
@@ -1120,6 +1153,7 @@ pub fn set_run_at_startup(enable: bool) -> Result<(), CoreError> {
     remove_owned_startup_value(&key, "Velt", &exe)
 }
 
+#[cfg(windows)]
 fn remove_owned_startup_value(
     key: &RegistryKey,
     name: &str,
@@ -2072,6 +2106,7 @@ pub const fn parse_apps_use_light_theme(raw: u32) -> Option<bool> {
     }
 }
 
+#[cfg(windows)]
 fn query_personalize_dark(value_name: PCWSTR) -> Option<bool> {
     let key = RegistryKey::open(HKEY_CURRENT_USER, PERSONALIZE_KEY, KEY_QUERY_VALUE)
         .ok()
@@ -2097,13 +2132,96 @@ fn query_personalize_dark(value_name: PCWSTR) -> Option<bool> {
 }
 
 /// Queries the current Windows app light/dark preference without heap allocations.
+#[cfg(windows)]
 pub fn query_system_dark_mode() -> Option<bool> {
     query_personalize_dark(APPS_USE_LIGHT_THEME_VALUE)
 }
 
 /// Queries the current Windows taskbar/shell light/dark preference without heap allocations.
+#[cfg(windows)]
 pub fn query_system_taskbar_dark_mode() -> Option<bool> {
     query_personalize_dark(SYSTEM_USES_LIGHT_THEME_VALUE)
+}
+
+#[cfg(target_os = "macos")]
+const MAC_LAUNCH_AGENT_LABEL: &str = "com.velt.taskmanager";
+
+#[cfg(target_os = "macos")]
+fn mac_user_launch_agent_path() -> Option<PathBuf> {
+    let home = std::env::var_os("HOME").map(PathBuf::from)?;
+    Some(
+        home.join("Library")
+            .join("LaunchAgents")
+            .join(format!("{MAC_LAUNCH_AGENT_LABEL}.plist")),
+    )
+}
+
+#[cfg(target_os = "macos")]
+pub fn sync_run_at_startup_if_needed() {
+    // LaunchAgents already encode the current ProgramArguments; nothing to migrate.
+}
+
+#[cfg(target_os = "macos")]
+pub fn has_unmarked_login_command() -> Result<bool, CoreError> {
+    Ok(false)
+}
+
+#[cfg(target_os = "macos")]
+pub fn is_run_at_startup() -> Result<bool, CoreError> {
+    let path = mac_user_launch_agent_path().ok_or(CoreError::NotFound)?;
+    Ok(path.is_file())
+}
+
+#[cfg(target_os = "macos")]
+pub fn set_run_at_startup(enable: bool) -> Result<(), CoreError> {
+    let path = mac_user_launch_agent_path().ok_or(CoreError::NotFound)?;
+    let domain = crate::macos::ffi::launchd_domain(true);
+    let label_target = format!("{domain}/{MAC_LAUNCH_AGENT_LABEL}");
+    if !enable {
+        let _ = std::fs::remove_file(&path);
+        let _ = crate::macos::ffi::run_status("/bin/launchctl", &["bootout", &label_target]);
+        return Ok(());
+    }
+    let exe = std::env::current_exe().map_err(io_error)?;
+    let exe_str = exe.to_string_lossy().into_owned();
+    let mut args = serde_json::json!([]);
+    if let Some(bundle) = crate::macos::ffi::app_bundle_for_exe(&exe_str) {
+        args = serde_json::json!([
+            "/usr/bin/open",
+            "-g",
+            "-a",
+            bundle.to_string_lossy().to_string(),
+            "--args",
+            "--no-elevate",
+            "--minimized"
+        ]);
+    } else {
+        args = serde_json::json!([exe_str, "--no-elevate", "--minimized"]);
+    }
+    let plist = serde_json::json!({
+        "Label": MAC_LAUNCH_AGENT_LABEL,
+        "ProgramArguments": args,
+        "RunAtLoad": true,
+        "ProcessType": "Interactive"
+    });
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(io_error)?;
+    }
+    crate::atomic_write_file(&path, crate::macos::ffi::plist_json_to_xml(&plist).as_bytes())
+        .map_err(io_error)?;
+    let path_str = path.to_string_lossy().into_owned();
+    let _ = crate::macos::ffi::run_status("/bin/launchctl", &["bootstrap", &domain, &path_str]);
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+pub fn query_system_dark_mode() -> Option<bool> {
+    crate::macos::ffi::system_is_dark_mode()
+}
+
+#[cfg(target_os = "macos")]
+pub fn query_system_taskbar_dark_mode() -> Option<bool> {
+    crate::macos::ffi::system_is_dark_mode()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

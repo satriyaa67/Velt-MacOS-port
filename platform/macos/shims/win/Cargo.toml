@@ -1,0 +1,11 @@
+[package]
+name = "velt-win-shim"
+version = "0.4.1"
+edition = "2024"
+license = "MIT"
+
+[dependencies]
+windows-core = { package = "velt-win-shim-core", path = "../core" }
+windows-numerics = { package = "velt-win-shim-numerics", path = "../numerics" }
+
+[workspace]

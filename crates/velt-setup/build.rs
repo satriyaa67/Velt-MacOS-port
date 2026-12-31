@@ -1,12 +1,20 @@
 //! Build script that packs installer payload/resources and embeds setup metadata.
+#[cfg(windows)]
 use std::env;
+
+#[cfg(windows)]
 use std::ffi::c_void;
+#[cfg(windows)]
 use std::path::{Path, PathBuf};
+#[cfg(windows)]
 use std::process::Command;
 
+#[cfg(windows)]
 const COMPRESS_ALGORITHM_LZMS: u32 = 5;
 
+#[cfg(windows)]
 #[link(name = "cabinet")]
+#[cfg(windows)]
 unsafe extern "system" {
     fn CreateCompressor(
         algorithm: u32,
@@ -24,8 +32,10 @@ unsafe extern "system" {
     fn CloseCompressor(compressor_handle: *mut c_void) -> i32;
 }
 
+#[cfg(windows)]
 struct CompressorGuard(*mut c_void);
 
+#[cfg(windows)]
 impl Drop for CompressorGuard {
     fn drop(&mut self) {
         if !self.0.is_null() {
@@ -37,6 +47,7 @@ impl Drop for CompressorGuard {
     }
 }
 
+#[cfg(windows)]
 fn compress_lzms(raw: &[u8]) -> Vec<u8> {
     let mut handle: *mut c_void = std::ptr::null_mut();
     // SAFETY: handle receives the newly created LZMS compressor handle.
@@ -76,6 +87,7 @@ fn compress_lzms(raw: &[u8]) -> Vec<u8> {
     out
 }
 
+#[cfg(windows)]
 fn find_rc_exe() -> Option<PathBuf> {
     if let Ok(output) = Command::new("rc.exe").arg("/?").output()
         && (output.status.success() || !output.stdout.is_empty() || !output.stderr.is_empty())
@@ -94,6 +106,7 @@ fn find_rc_exe() -> Option<PathBuf> {
     versions.pop().map(|p| p.join("x64").join("rc.exe"))
 }
 
+#[cfg(windows)]
 fn escape_path(p: &Path) -> String {
     p.canonicalize()
         .unwrap_or_else(|_| p.to_path_buf())
@@ -103,8 +116,10 @@ fn escape_path(p: &Path) -> String {
 }
 
 #[path = "payload_codec.rs"]
+#[cfg(windows)]
 mod payload_codec;
 
+#[cfg(windows)]
 fn payload_matches(raw: &[u8], target_arch: &str, version: &str) -> bool {
     let machine = match target_arch {
         "x86_64" => 0x8664u16,
@@ -125,7 +140,11 @@ fn payload_matches(raw: &[u8], target_arch: &str, version: &str) -> bool {
         && marker("level=\"asInvoker\"")
 }
 
+#[cfg(windows)]
 fn main() {
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
+        return;
+    }
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
     let out_dir = PathBuf::from(env::var("OUT_DIR").unwrap());
 
@@ -221,3 +240,6 @@ fn main() {
     // Link only into the `velt-setup` binary so `cargo test` runs without UAC elevation.
     println!("cargo:rustc-link-arg-bin=velt-setup={}", res_file.display());
 }
+
+#[cfg(not(windows))]
+fn main() {}

@@ -406,7 +406,7 @@ impl VeltUi {
 
         if startups.is_empty() {
             let empty_msg = if is_en {
-                "Nothing starts with Windows."
+                "Nothing starts with Mac OS."
             } else {
                 "没有开机启动的程序。"
             };

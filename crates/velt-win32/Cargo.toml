@@ -6,6 +6,8 @@ license.workspace = true
 
 [dependencies]
 velt-core = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
 windows = { workspace = true, features = [
     "Win32_Foundation",
     "Win32_Graphics_Dwm",
@@ -30,3 +32,8 @@ windows = { workspace = true, features = [
     "Win32_UI_WindowsAndMessaging",
 ] }
 windows-core = { workspace = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"
+velt-win-shim-core = { path = "../../platform/macos/shims/core" }
+velt-win-shim = { path = "../../platform/macos/shims/win" }
