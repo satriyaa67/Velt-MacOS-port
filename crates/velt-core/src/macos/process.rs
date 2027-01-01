@@ -2,14 +2,14 @@
 //! and native macOS developer tools (`lldb`, `sample`, `otool`, `killall Finder`).
 
 pub use crate::macos::models::{
-    format_aedebug_command,
-    IoPriority, ModuleInfo, PriorityClass, ProcessDetail, ProcessHandleItem, ThreadInfo, ThreadState,
+    IoPriority, ModuleInfo, PriorityClass, ProcessDetail, ProcessHandleItem, ThreadInfo,
+    ThreadState, format_aedebug_command,
 };
 
-use crate::macos::ffi;
 use crate::lock::process_open_paths;
-use crate::ports::list_process_fds;
+use crate::macos::ffi;
 use crate::peb::read_process_argv_env;
+use crate::ports::list_process_fds;
 use crate::{CoreError, ListeningPort, ProcessSample};
 use std::collections::{HashMap, HashSet};
 use std::ffi::{CStr, c_int, c_void};
@@ -84,7 +84,9 @@ fn process_path(pid: u32) -> String {
         let mut buf = [0u8; 4096];
         let n = libc::proc_pidpath(pid as i32, buf.as_mut_ptr().cast(), buf.len() as u32);
         if n > 0 {
-            CStr::from_ptr(buf.as_ptr().cast()).to_string_lossy().into_owned()
+            CStr::from_ptr(buf.as_ptr().cast())
+                .to_string_lossy()
+                .into_owned()
         } else {
             String::new()
         }
@@ -190,8 +192,9 @@ pub fn get_process_io_priority(_pid: u32) -> Result<IoPriority, CoreError> {
 }
 
 pub fn set_process_io_priority(_pid: u32, _priority: IoPriority) -> Result<(), CoreError> {
-    // macOS does not expose Windows' IO_PRIORITY_HINT per-process knob; report unsupported.
-    Err(CoreError::NotFound)
+    // macOS does not expose Windows' IO_PRIORITY_HINT per-process knob; report unsupported
+    // (ERROR_NOT_SUPPORTED = 50) rather than the misleading NotFound.
+    Err(CoreError::Win32(50))
 }
 
 pub fn set_process_io_priority_for_instance(
@@ -246,9 +249,7 @@ pub fn attach_debugger_for_instance(pid: u32, created: Option<i64>) -> Result<()
     if pid == 0 || pid > i32::MAX as u32 {
         return Err(CoreError::NotFound);
     }
-    let script = format!(
-        "tell application \"Terminal\" to do script \"/usr/bin/lldb -p {pid}\""
-    );
+    let script = format!("tell application \"Terminal\" to do script \"/usr/bin/lldb -p {pid}\"");
     let status = std::process::Command::new("/usr/bin/osascript")
         .args(["-e", &script])
         .stdin(std::process::Stdio::null())
@@ -259,7 +260,9 @@ pub fn attach_debugger_for_instance(pid: u32, created: Option<i64>) -> Result<()
     if status.success() {
         Ok(())
     } else {
-        Err(CoreError::Win32(status.code().unwrap_or(1).unsigned_abs() as u32))
+        Err(CoreError::Win32(
+            status.code().unwrap_or(1).unsigned_abs() as u32
+        ))
     }
 }
 
@@ -271,7 +274,11 @@ pub fn suspend_process_for_instance(pid: u32, created: Option<i64>) -> Result<()
     check_control_pid(pid)?;
     verify_expected(pid, created)?;
     let rc = unsafe { libc::kill(pid as i32, libc::SIGSTOP) };
-    if rc == 0 { Ok(()) } else { Err(errno_core_error()) }
+    if rc == 0 {
+        Ok(())
+    } else {
+        Err(errno_core_error())
+    }
 }
 
 pub fn resume_process(pid: u32) -> Result<(), CoreError> {
@@ -282,7 +289,11 @@ pub fn resume_process_for_instance(pid: u32, created: Option<i64>) -> Result<(),
     check_control_pid(pid)?;
     verify_expected(pid, created)?;
     let rc = unsafe { libc::kill(pid as i32, libc::SIGCONT) };
-    if rc == 0 { Ok(()) } else { Err(errno_core_error()) }
+    if rc == 0 {
+        Ok(())
+    } else {
+        Err(errno_core_error())
+    }
 }
 
 pub fn set_process_priority(pid: u32, class: PriorityClass) -> Result<(), CoreError> {
@@ -296,7 +307,13 @@ pub fn set_process_priority_for_instance(
 ) -> Result<(), CoreError> {
     check_control_pid(pid)?;
     verify_expected(pid, created)?;
-    let rc = unsafe { libc::setpriority(libc::PRIO_PROCESS, pid as libc::id_t, nice_for_priority(class)) };
+    let rc = unsafe {
+        libc::setpriority(
+            libc::PRIO_PROCESS,
+            pid as libc::id_t,
+            nice_for_priority(class),
+        )
+    };
     if rc == 0 {
         if matches!(class, PriorityClass::Idle | PriorityClass::BelowNormal) {
             efficiency_map()
@@ -328,15 +345,26 @@ pub fn set_process_affinity_for_instance(
     verify_expected(pid, created)?;
     // Darwin thread affinity is cluster-tag based (`THREAD_AFFINITY_POLICY`). Apply a stable
     // tag derived from the requested logical CPU mask to all threads we can inspect.
-    let tag = if mask == 0 { 0 } else { ((mask.trailing_zeros()) % 15 + 1) as libc::c_int };
+    let tag = if mask == 0 {
+        0
+    } else {
+        ((mask.trailing_zeros()) % 15 + 1) as libc::c_int
+    };
     let mut applied = 0usize;
     if let Some(ports) = mach_thread_ports(pid) {
         unsafe extern "C" {
-            fn thread_policy_set(thread: libc::mach_port_t, flavor: u32, info: *mut i32, count: u32) -> i32;
+            fn thread_policy_set(
+                thread: libc::mach_port_t,
+                flavor: u32,
+                info: *mut i32,
+                count: u32,
+            ) -> i32;
         }
         for port in ports {
             let mut t = tag;
-            let kr = unsafe { thread_policy_set(port, 1 /* THREAD_AFFINITY_POLICY */, &mut t, 1) };
+            let kr = unsafe {
+                thread_policy_set(port, 1 /* THREAD_AFFINITY_POLICY */, &mut t, 1)
+            };
             if kr == 0 {
                 applied += 1;
             }
@@ -345,7 +373,14 @@ pub fn set_process_affinity_for_instance(
     affinity_map()
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .insert(pid, if mask == 0 { default_affinity_mask() } else { mask });
+        .insert(
+            pid,
+            if mask == 0 {
+                default_affinity_mask()
+            } else {
+                mask
+            },
+        );
     if applied > 0 || pid == std::process::id() {
         Ok(())
     } else {
@@ -415,9 +450,17 @@ unsafe extern "C" {
 pub fn default_minidump_path(name: &str, pid: u32) -> PathBuf {
     let safe_name: String = name
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.' { c } else { '_' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.' {
+                c
+            } else {
+                '_'
+            }
+        })
         .collect();
-    let dir = crate::app_data_dir().map(|d| d.join("samples")).unwrap_or_else(std::env::temp_dir);
+    let dir = crate::app_data_dir()
+        .map(|d| d.join("samples"))
+        .unwrap_or_else(std::env::temp_dir);
     dir.join(format!("{safe_name}-{pid}.txt"))
 }
 
@@ -435,11 +478,18 @@ pub fn write_minidump_for_instance(
         return Err(CoreError::NotFound);
     }
     if let Some(parent) = output_path.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| CoreError::Win32(e.raw_os_error().unwrap_or(1).unsigned_abs()))?;
+        std::fs::create_dir_all(parent)
+            .map_err(|e| CoreError::Win32(e.raw_os_error().unwrap_or(1).unsigned_abs()))?;
     }
     let path_str = output_path.to_string_lossy();
     let out = std::process::Command::new("/usr/bin/sample")
-        .args([pid.to_string().as_str(), "1", "1", "-file", path_str.as_ref()])
+        .args([
+            pid.to_string().as_str(),
+            "1",
+            "1",
+            "-file",
+            path_str.as_ref(),
+        ])
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::piped())
@@ -450,9 +500,7 @@ pub fn write_minidump_for_instance(
         }
     }
     // Fallback: non-invasive LLDB batch backtrace to file.
-    let cmd = format!(
-        "process attach --pid {pid}\nbt all\nprocess detach\nquit\n"
-    );
+    let cmd = format!("process attach --pid {pid}\nbt all\nprocess detach\nquit\n");
     let script_file = output_path.with_extension("lldb");
     std::fs::write(&script_file, cmd).map_err(|_| CoreError::AccessDenied)?;
     let mut f = std::fs::File::create(output_path).map_err(|_| CoreError::AccessDenied)?;
@@ -487,7 +535,10 @@ pub fn terminate_process_tree(pid: u32, processes: &[ProcessSample]) -> Result<u
     targets.reverse();
     let mut killed = 0u32;
     for target in targets {
-        let expected = processes.iter().find(|p| p.pid == target).map(|p| p.create_time);
+        let expected = processes
+            .iter()
+            .find(|p| p.pid == target)
+            .map(|p| p.create_time);
         if target != std::process::id() && target > 1 {
             if verify_expected(target, expected).is_ok()
                 && unsafe { libc::kill(target as i32, libc::SIGKILL) } == 0
@@ -602,7 +653,8 @@ fn mach_thread_ports_with_ids(pid: u32) -> Option<Vec<(libc::mach_port_t, u64)>>
         let mut out = Vec::with_capacity(ports.len());
         for &p in ports {
             let mut info = ThreadIdentifierInfo::default();
-            let mut ic: libc::mach_msg_type_number_t = (std::mem::size_of::<ThreadIdentifierInfo>() / 4) as _;
+            let mut ic: libc::mach_msg_type_number_t =
+                (std::mem::size_of::<ThreadIdentifierInfo>() / 4) as _;
             if thread_info(
                 p,
                 4, // THREAD_IDENTIFIER_INFO
@@ -639,18 +691,15 @@ fn mach_thread_ports(pid: u32) -> Option<Vec<libc::mach_port_t>> {
 }
 
 unsafe extern "C" {
-    fn task_for_pid(
-        target_task: libc::mach_port_t,
-        pid: c_int,
-        t: *mut libc::mach_port_t,
-    ) -> i32;
+    fn task_for_pid(target_task: libc::mach_port_t, pid: c_int, t: *mut libc::mach_port_t) -> i32;
 }
 
 fn set_thread_state_by_id(tid: u32, suspend: bool) -> Result<(), CoreError> {
     // Find owning process via proc thread list and apply matching-index Mach thread port action.
     unsafe {
         const PROC_ALL_PIDS_T: u32 = 1;
-        let bytes = libc::proc_listpids(PROC_ALL_PIDS_T, 0, std::ptr::null_mut(), 0).max(0) as usize;
+        let bytes =
+            libc::proc_listpids(PROC_ALL_PIDS_T, 0, std::ptr::null_mut(), 0).max(0) as usize;
         let mut pids = vec![0i32; bytes / 4 + 128];
         let n = libc::proc_listpids(
             PROC_ALL_PIDS_T,
@@ -677,7 +726,10 @@ fn set_thread_state_by_id(tid: u32, suspend: bool) -> Result<(), CoreError> {
                 continue;
             }
             let count = (got as usize / 8).min(tids.len());
-            if tids[..count].iter().any(|t| (*t & 0xffff_ffff) as u32 == tid) {
+            if tids[..count]
+                .iter()
+                .any(|t| (*t & 0xffff_ffff) as u32 == tid)
+            {
                 // Use thread_identifier_info to match exact 64-bit thread IDs to Mach ports.
                 if let Some(ports) = mach_thread_ports_with_ids(pid as u32) {
                     for (port, full_tid) in ports {
@@ -687,7 +739,11 @@ fn set_thread_state_by_id(tid: u32, suspend: bool) -> Result<(), CoreError> {
                             } else {
                                 thread_resume(port)
                             };
-                            return if kr == 0 { Ok(()) } else { Err(CoreError::AccessDenied) };
+                            return if kr == 0 {
+                                Ok(())
+                            } else {
+                                Err(CoreError::AccessDenied)
+                            };
                         }
                     }
                 }
@@ -720,51 +776,265 @@ pub fn inspect_process_modules_for_instance(
         return Err(CoreError::NotFound);
     }
     let mut out = Vec::new();
-    if let Ok(meta) = std::fs::metadata(&exe) {
-        out.push(ModuleInfo {
-            name: Path::new(&exe)
-                .file_name()
-                .map(|s| s.to_string_lossy().into_owned())
-                .unwrap_or_else(|| exe.clone()),
-            path: exe.clone(),
-            base_addr: 0,
-            size_bytes: meta.len().min(u32::MAX as u64) as u32,
-        });
-    }
-    // `otool -L` lists linked dylib images from Mach-O load commands natively.
-    if let Ok(outp) = ffi::run_output("/usr/bin/otool", &["-L", &exe]) {
-        let text = String::from_utf8_lossy(&outp.stdout);
-        for line in text.lines().skip(1) {
-            let line = line.trim();
-            if line.is_empty() {
-                continue;
+    let exe_size = std::fs::metadata(&exe).map(|m| m.len()).unwrap_or(0);
+    out.push(ModuleInfo {
+        name: Path::new(&exe)
+            .file_name()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_else(|| exe.clone()),
+        path: exe.clone(),
+        base_addr: 0,
+        size_bytes: exe_size.min(u32::MAX as u64) as u32,
+    });
+
+    let mut push_dylib = |raw_path: &str, base_addr: usize| {
+        let resolved = resolve_dylib_path(raw_path, &exe);
+        if resolved.starts_with('@') {
+            return; // Unresolvable rpath placeholder: avoid fabricated relative paths.
+        }
+        let idx = out
+            .iter()
+            .position(|m| m.path == resolved || m.path == raw_path);
+        let size_bytes = std::fs::metadata(&resolved)
+            .or_else(|_| std::fs::metadata(&raw_path))
+            .map(|m| m.len())
+            .unwrap_or(0)
+            .min(u32::MAX as u64) as u32;
+        let name = Path::new(&resolved)
+            .file_name()
+            .or_else(|| Path::new(raw_path).file_name())
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_else(|| raw_path.to_owned());
+        match idx {
+            Some(i) => {
+                if out[i].base_addr == 0 && base_addr != 0 {
+                    out[i].base_addr = base_addr;
+                }
             }
-            let path = line
-                .split(" (compatibility")
-                .next()
-                .unwrap_or(line)
-                .trim()
-                .to_owned();
-            let resolved = resolve_dylib_path(&path, &exe);
-            let name = Path::new(&resolved)
-                .file_name()
-                .map(|s| s.to_string_lossy().into_owned())
-                .unwrap_or_else(|| path.clone());
-            let size_bytes = std::fs::metadata(&resolved)
-                .or_else(|_| std::fs::metadata(&path))
-                .map(|m| m.len().min(u32::MAX as u64) as u32)
-                .unwrap_or(0);
-            if !out.iter().any(|m: &ModuleInfo| m.name == name && m.path == resolved) {
-                out.push(ModuleInfo {
-                    name,
-                    path: resolved,
-                    base_addr: 0,
-                    size_bytes,
-                });
+            None => out.push(ModuleInfo {
+                name,
+                path: resolved,
+                base_addr,
+                size_bytes,
+            }),
+        }
+    };
+
+    // 1) Native Mach-O load-command parser (pure Rust; works without Xcode Command Line Tools).
+    for p in linked_dylibs_from_macho(Path::new(&exe)) {
+        push_dylib(&p, 0);
+    }
+
+    // 2) Supplement with `/usr/bin/otool -L` when present and working.
+    if let Ok(outp) = ffi::run_output("/usr/bin/otool", &["-L", &exe]) {
+        if outp.status.success() {
+            let text = String::from_utf8_lossy(&outp.stdout);
+            for line in text.lines().skip(1) {
+                let line = line.trim();
+                if line.is_empty() {
+                    continue;
+                }
+                let p = line
+                    .split(" (compatibility")
+                    .next()
+                    .unwrap_or(line)
+                    .trim()
+                    .to_owned();
+                if !p.is_empty() {
+                    push_dylib(&p, 0);
+                }
             }
         }
     }
+
+    // 3) For our own process, dyld gives every loaded image (including dlopen'd dylibs)
+    // with exact load base addresses and no special entitlements.
+    if pid == std::process::id() {
+        unsafe extern "C" {
+            fn _dyld_image_count() -> u32;
+            fn _dyld_get_image_name(image_index: u32) -> *const std::ffi::c_char;
+            fn _dyld_get_image_header(image_index: u32) -> *const std::ffi::c_void;
+        }
+        unsafe {
+            // SAFETY: dyld accessors are read-only and valid for indices < _dyld_image_count().
+            let count = _dyld_image_count();
+            for i in 0..count {
+                let name_ptr = _dyld_get_image_name(i);
+                if name_ptr.is_null() {
+                    continue;
+                }
+                let p = CStr::from_ptr(name_ptr).to_string_lossy().into_owned();
+                if p.is_empty() {
+                    continue;
+                }
+                let base = _dyld_get_image_header(i) as usize;
+                push_dylib(&p, base);
+            }
+        }
+    }
+
     Ok(out)
+}
+
+fn read_u32(bytes: &[u8], off: usize, little_endian: bool) -> Option<u32> {
+    let s = bytes.get(off..off + 4)?;
+    let arr = [s[0], s[1], s[2], s[3]];
+    Some(if little_endian {
+        u32::from_le_bytes(arr)
+    } else {
+        u32::from_be_bytes(arr)
+    })
+}
+
+/// Parse LC_LOAD_DYLIB / LC_LOAD_WEAK_DYLIB / LC_REEXPORT_DYLIB / LC_LAZY_LOAD_DYLIB
+/// load commands from a Mach-O (thin or fat/universal) file without external tools.
+fn parse_macho_dylib_paths(bytes: &[u8]) -> Vec<String> {
+    const FAT_MAGIC: u32 = 0xcafebabe;
+    const FAT_MAGIC_64: u32 = 0xcafebabf;
+    const CPU_TYPE_X86_64: u32 = 0x0100_0007;
+    const CPU_TYPE_ARM64: u32 = 0x0100_000c;
+
+    if bytes.len() < 4 {
+        return Vec::new();
+    }
+    let be_magic = u32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
+    let mut slices: Vec<&[u8]> = Vec::new();
+    if be_magic == FAT_MAGIC || be_magic == FAT_MAGIC_64 {
+        let Some(nfat) = read_u32(bytes, 8, false) else {
+            return Vec::new();
+        };
+        let is64 = be_magic == FAT_MAGIC_64;
+        let arch_size = if is64 { 32usize } else { 20usize };
+        let want_cpu = if cfg!(target_arch = "aarch64") {
+            CPU_TYPE_ARM64
+        } else {
+            CPU_TYPE_X86_64
+        };
+        let mut chosen: Option<&[u8]> = None;
+        let mut first_slice: Option<&[u8]> = None;
+        for i in 0..(nfat.min(32) as usize) {
+            let base = 8 + i * arch_size;
+            let (Some(cputype), Some(offset), Some(size)) = (
+                read_u32(bytes, base, false),
+                if is64 {
+                    bytes
+                        .get(base + 8..base + 16)
+                        .map(|s| u64::from_be_bytes(s.try_into().unwrap()))
+                } else {
+                    read_u32(bytes, base + 8, false).map(u64::from)
+                },
+                if is64 {
+                    bytes
+                        .get(base + 16..base + 24)
+                        .map(|s| u64::from_be_bytes(s.try_into().unwrap()))
+                } else {
+                    read_u32(bytes, base + 12, false).map(u64::from)
+                },
+            ) else {
+                continue;
+            };
+            let end = offset.saturating_add(size);
+            if end > bytes.len() as u64 || size < 28 {
+                continue;
+            }
+            let s = &bytes[offset as usize..end as usize];
+            if first_slice.is_none() {
+                first_slice = Some(s);
+            }
+            if cputype == want_cpu && chosen.is_none() {
+                chosen = Some(s);
+            }
+        }
+        if let Some(s) = chosen.or(first_slice) {
+            slices.push(s);
+        }
+    } else {
+        slices.push(bytes);
+    }
+
+    let is_dylib_cmd = |cmd: u32| {
+        matches!(
+            cmd,
+            0xC // LC_LOAD_DYLIB
+                | 0x18 // LC_LOAD_WEAK_DYLIB (also matched with LC_REQ_DYLD bit below)
+                | 0x20 // LC_LAZY_LOAD_DYLIB
+        ) || (cmd & 0x8000_0000 != 0
+            && matches!(
+                cmd & !0x8000_0000,
+                0x18 // LC_LOAD_WEAK_DYLIB | LC_REQ_DYLD
+                    | 0x1F // LC_REEXPORT_DYLIB
+                    | 0x23 // LC_LOAD_UPWARD_DYLIB
+            ))
+    };
+
+    let mut out = Vec::new();
+    for slice in slices {
+        let Some(le_magic) = read_u32(slice, 0, true) else {
+            continue;
+        };
+        let (is64, le) = match (
+            le_magic,
+            u32::from_be_bytes([slice[0], slice[1], slice[2], slice[3]]),
+        ) {
+            (0xfeedfacf, _) => (true, true),
+            (0xfeedface, _) => (false, true),
+            (_, 0xfeedfacf) => (true, false),
+            (_, 0xfeedface) => (false, false),
+            _ => continue,
+        };
+        let header_size = if is64 { 32usize } else { 28usize };
+        let (Some(ncmds), Some(sizeofcmds)) = (read_u32(slice, 16, le), read_u32(slice, 20, le))
+        else {
+            continue;
+        };
+        if header_size + sizeofcmds as usize > slice.len() {
+            continue;
+        }
+        let mut off = header_size;
+        let end_cmds = header_size + sizeofcmds as usize;
+        for _ in 0..ncmds.min(65_536) {
+            if off + 8 > end_cmds {
+                break;
+            }
+            let (Some(cmd), Some(cmdsize)) =
+                (read_u32(slice, off, le), read_u32(slice, off + 4, le))
+            else {
+                break;
+            };
+            let cmdsize_usize = cmdsize as usize;
+            if cmdsize_usize < 24 || off + cmdsize_usize > end_cmds {
+                break;
+            }
+            if is_dylib_cmd(cmd) {
+                if let Some(name_off) = read_u32(slice, off + 8, le) {
+                    let start = off + name_off as usize;
+                    if (name_off as usize) >= 24 && start < off + cmdsize_usize {
+                        let region = &slice[start..off + cmdsize_usize];
+                        let nul = region.iter().position(|&b| b == 0).unwrap_or(region.len());
+                        if let Ok(p) = std::str::from_utf8(&region[..nul]) {
+                            if !p.is_empty() && !out.iter().any(|e| e == p) {
+                                out.push(p.to_owned());
+                            }
+                        }
+                    }
+                }
+            }
+            off += cmdsize_usize;
+        }
+    }
+    out
+}
+
+fn linked_dylibs_from_macho(path: &Path) -> Vec<String> {
+    use std::io::Read;
+    let Ok(file) = std::fs::File::open(path) else {
+        return Vec::new();
+    };
+    let mut buf = Vec::new();
+    if file.take(128 * 1024 * 1024).read_to_end(&mut buf).is_err() {
+        return Vec::new();
+    }
+    parse_macho_dylib_paths(&buf)
 }
 
 fn resolve_dylib_path(path: &str, exe: &str) -> String {
@@ -777,11 +1047,22 @@ fn resolve_dylib_path(path: &str, exe: &str) -> String {
             return dir.join(rest).to_string_lossy().into_owned();
         }
     }
-    if let Some(bundle) = ffi::app_bundle_for_exe(exe) {
-        if let Some(rest) = path.strip_prefix("@rpath/") {
+    if let Some(rest) = path.strip_prefix("@loader_path/") {
+        if let Some(dir) = exe_path.parent() {
+            return dir.join(rest).to_string_lossy().into_owned();
+        }
+    }
+    if let Some(rest) = path.strip_prefix("@rpath/") {
+        if let Some(bundle) = ffi::app_bundle_for_exe(exe) {
             let frameworks = bundle.join("Contents").join("Frameworks").join(rest);
             if frameworks.exists() {
                 return frameworks.to_string_lossy().into_owned();
+            }
+        }
+        if let Some(dir) = exe_path.parent() {
+            let candidate = dir.join("Frameworks").join(rest);
+            if candidate.exists() {
+                return candidate.to_string_lossy().into_owned();
             }
         }
     }
@@ -842,7 +1123,8 @@ pub(crate) fn query_process_command_line(pid: u32, _created: i64) -> Result<Stri
             return Ok(argv.join(" "));
         }
     }
-    if let Some(out) = ffi::run_output("/bin/ps", &["-o", "command=", "-p", &pid.to_string()]).ok()
+    if let Some(out) = ffi::run_output("/bin/ps", &["-o", "command=", "-p", &pid.to_string()])
+        .ok()
         .filter(|o| o.status.success())
     {
         let s = String::from_utf8_lossy(&out.stdout).trim().to_owned();
@@ -851,7 +1133,11 @@ pub(crate) fn query_process_command_line(pid: u32, _created: i64) -> Result<Stri
         }
     }
     let p = process_path(pid);
-    if p.is_empty() { Err(CoreError::NotFound) } else { Ok(p) }
+    if p.is_empty() {
+        Err(CoreError::NotFound)
+    } else {
+        Ok(p)
+    }
 }
 
 pub fn run_new_task(command: &str, as_admin: bool) -> Result<(), CoreError> {
@@ -931,4 +1217,68 @@ pub fn classify_subprocess_role_kind(cmd_line: &str) -> Option<crate::semantic::
 #[cfg(test)]
 pub fn classify_subprocess_role(cmd_line: &str) -> Option<&'static str> {
     classify_subprocess_role_kind(cmd_line).map(crate::semantic::SubprocessRole::label)
+}
+
+#[cfg(test)]
+mod macho_parser_tests {
+    use super::parse_macho_dylib_paths;
+
+    fn make_thin_macho64(dylibs: &[&str]) -> Vec<u8> {
+        let mut cmds = Vec::new();
+        for (idx, d) in dylibs.iter().enumerate() {
+            let mut bytes = d.as_bytes().to_vec();
+            bytes.push(0);
+            while bytes.len() % 8 != 0 {
+                bytes.push(0);
+            }
+            let cmdsize = (24 + bytes.len()) as u32;
+            let cmd: u32 = if idx % 2 == 0 { 0xC } else { 0x8000_0018 };
+            cmds.extend_from_slice(&cmd.to_le_bytes());
+            cmds.extend_from_slice(&cmdsize.to_le_bytes());
+            cmds.extend_from_slice(&24u32.to_le_bytes()); // lc_str offset
+            cmds.extend_from_slice(&[0u8; 12]); // timestamp, current, compat
+            cmds.extend_from_slice(&bytes);
+        }
+        let mut out = Vec::new();
+        out.extend_from_slice(&0xfeedfacfu32.to_le_bytes()); // MH_MAGIC_64
+        out.extend_from_slice(&0x0100000cu32.to_le_bytes()); // cputype arm64
+        out.extend_from_slice(&0u32.to_le_bytes()); // cpusubtype
+        out.extend_from_slice(&2u32.to_le_bytes()); // filetype EXECUTE
+        out.extend_from_slice(&(dylibs.len() as u32).to_le_bytes()); // ncmds
+        out.extend_from_slice(&(cmds.len() as u32).to_le_bytes()); // sizeofcmds
+        out.extend_from_slice(&0u32.to_le_bytes()); // flags
+        out.extend_from_slice(&0u32.to_le_bytes()); // reserved
+        out.extend_from_slice(&cmds);
+        out
+    }
+
+    #[test]
+    fn parses_thin_macho64_dylib_commands() {
+        let bin = make_thin_macho64(&["/usr/lib/libSystem.B.dylib", "@rpath/libfoo.dylib"]);
+        let libs = parse_macho_dylib_paths(&bin);
+        assert_eq!(
+            libs,
+            vec!["/usr/lib/libSystem.B.dylib", "@rpath/libfoo.dylib"]
+        );
+    }
+
+    #[test]
+    fn parses_fat_universal_macho_slice() {
+        let thin = make_thin_macho64(&["/usr/lib/libz.1.dylib"]);
+        let mut fat = Vec::new();
+        fat.extend_from_slice(&0xcafebabeu32.to_be_bytes()); // FAT_MAGIC
+        fat.extend_from_slice(&1u32.to_be_bytes()); // nfat_arch = 1
+        fat.extend_from_slice(&0x0100000cu32.to_be_bytes()); // cputype arm64
+        fat.extend_from_slice(&0u32.to_be_bytes()); // cpusubtype
+        fat.extend_from_slice(&4096u32.to_be_bytes()); // offset
+        fat.extend_from_slice(&(thin.len() as u32).to_be_bytes()); // size
+        fat.extend_from_slice(&12u32.to_be_bytes()); // align
+        fat.resize(4096, 0);
+        fat.extend_from_slice(&thin);
+        let libs = parse_macho_dylib_paths(&fat);
+        assert_eq!(libs, vec!["/usr/lib/libz.1.dylib"]);
+        // Truncated / non-Mach-O buffers never panic.
+        assert!(parse_macho_dylib_paths(&fat[..20]).is_empty());
+        assert!(parse_macho_dylib_paths(b"not macho at all").is_empty());
+    }
 }

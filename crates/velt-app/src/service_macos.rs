@@ -105,10 +105,16 @@ fn print_help() {
     println!("  Admin socket:     {PLUS_PIPE_NAME}");
     println!("  Read-only socket: {PLUS_READONLY_PIPE_NAME}");
     println!("Usage:");
-    println!("  Velt {SERVICE_RUN_FLAG}                      Run as launchd daemon (invoked by launchd)");
+    println!(
+        "  Velt {SERVICE_RUN_FLAG}                      Run as launchd daemon (invoked by launchd)"
+    );
     println!("  Velt {SERVICE_CONSOLE_FLAG}            Run socket servers in foreground");
-    println!("  Velt {SERVICE_INSTALL_FLAG} [--start]  Install/update LaunchDaemon (requires root)");
-    println!("  Velt {SERVICE_UNINSTALL_FLAG}          Stop and remove LaunchDaemon (requires root)");
+    println!(
+        "  Velt {SERVICE_INSTALL_FLAG} [--start]  Install/update LaunchDaemon (requires root)"
+    );
+    println!(
+        "  Velt {SERVICE_UNINSTALL_FLAG}          Stop and remove LaunchDaemon (requires root)"
+    );
     println!("  Velt {SERVICE_STATUS_FLAG}             Query VeltService launchd status");
 }
 
@@ -120,8 +126,14 @@ extern "C" fn on_stop_signal(_sig: libc::c_int) {
 
 fn install_signal_handlers() {
     unsafe {
-        libc::signal(libc::SIGTERM, on_stop_signal as *const () as libc::sighandler_t);
-        libc::signal(libc::SIGINT, on_stop_signal as *const () as libc::sighandler_t);
+        libc::signal(
+            libc::SIGTERM,
+            on_stop_signal as *const () as libc::sighandler_t,
+        );
+        libc::signal(
+            libc::SIGINT,
+            on_stop_signal as *const () as libc::sighandler_t,
+        );
     }
 }
 
@@ -132,7 +144,8 @@ fn run_dual_servers() -> Result<(), String> {
 
     let stop = Arc::new(AtomicBool::new(false));
     let admin = Arc::new(
-        PlusPipeServer::new(Arc::clone(&stop)).map_err(|e| format!("Admin socket init failed: {e}"))?,
+        PlusPipeServer::new(Arc::clone(&stop))
+            .map_err(|e| format!("Admin socket init failed: {e}"))?,
     );
     let readonly = Arc::new(
         PlusPipeServer::new_read_only(Arc::clone(&stop))
@@ -165,7 +178,11 @@ fn run_dual_servers() -> Result<(), String> {
     stop_etw_diag();
 
     let clean = matches!(r1, Ok(Ok(()))) && matches!(r2, Ok(Ok(())));
-    if clean { Ok(()) } else { Err("One or more RPC servers exited unexpectedly".to_owned()) }
+    if clean {
+        Ok(())
+    } else {
+        Err("One or more RPC servers exited unexpectedly".to_owned())
+    }
 }
 
 fn run_as_service() -> Result<(), String> {
@@ -226,11 +243,21 @@ fn query_service_registration() -> RegistrationQuery {
     let Ok(xml) = std::fs::read_to_string(plist) else {
         return RegistrationQuery::Unavailable;
     };
-    let (ok, text) = run_launchctl(&["print", &format!("system/{SERVICE_LABEL}")]);
-    let loaded = ok;
-    let running = ok && (text.contains("state = running") || text.contains("pid = "));
-    let start_type_auto = xml.contains("<key>RunAtLoad</key>") && xml_after_key_is_true(&xml, "RunAtLoad");
     let configured_exe = parse_program_exe_from_plist(&xml).unwrap_or_default();
+    let (ok, text) = run_launchctl(&["print", &format!("system/{SERVICE_LABEL}")]);
+    let mut loaded = ok;
+    let mut running = ok && (text.contains("state = running") || text.contains("pid = "));
+    if !ok && unsafe { libc::geteuid() } != 0 {
+        // Non-root `launchctl print system/...` is denied by launchd. The plist file on
+        // disk still proves installation; verify liveness via libproc and the IPC socket.
+        loaded = true;
+        if !running {
+            let by_path = find_running_daemon_by_exe(&configured_exe);
+            running = by_path || PlusClient::read_only().is_service_available();
+        }
+    }
+    let start_type_auto =
+        xml.contains("<key>RunAtLoad</key>") && xml_after_key_is_true(&xml, "RunAtLoad");
     RegistrationQuery::Found(ServiceRegistration {
         configured_exe,
         loaded,
@@ -238,6 +265,37 @@ fn query_service_registration() -> RegistrationQuery {
         start_type_auto,
         _xml_read: true,
     })
+}
+
+fn find_running_daemon_by_exe(exe: &Path) -> bool {
+    if exe.as_os_str().is_empty() {
+        return false;
+    }
+    let want = exe.to_string_lossy().into_owned();
+    unsafe {
+        // SAFETY: proc_listpids byte count query then bounded buffer fill; proc_pidpath per PID.
+        let bytes = libc::proc_listpids(1, 0, std::ptr::null_mut(), 0);
+        if bytes <= 0 {
+            return false;
+        }
+        let mut pids = vec![0i32; (bytes as usize / 4) + 64];
+        let got = libc::proc_listpids(1, 0, pids.as_mut_ptr().cast(), (pids.len() * 4) as i32);
+        if got <= 0 {
+            return false;
+        }
+        let count = (got as usize / 4).min(pids.len());
+        for &pid in &pids[..count] {
+            if pid <= 0 {
+                continue;
+            }
+            let mut buf = [0u8; 4096];
+            let n = libc::proc_pidpath(pid, buf.as_mut_ptr().cast(), buf.len() as u32);
+            if n > 0 && std::ffi::CStr::from_ptr(buf.as_ptr().cast()).to_string_lossy() == want {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 enum RegistrationQuery {
@@ -256,8 +314,12 @@ struct ServiceRegistration {
 
 fn xml_after_key_is_true(xml: &str, key: &str) -> bool {
     let marker = format!("<key>{key}</key>");
-    let Some(pos) = xml.find(&marker) else { return false };
-    xml[pos + marker.len()..].trim_start().starts_with("<true/>")
+    let Some(pos) = xml.find(&marker) else {
+        return false;
+    };
+    xml[pos + marker.len()..]
+        .trim_start()
+        .starts_with("<true/>")
 }
 
 fn parse_program_exe_from_plist(xml: &str) -> Option<PathBuf> {
@@ -290,9 +352,12 @@ fn same_executable_path(a: &Path, b: &Path) -> bool {
 
 fn install_service(start: bool) -> Result<(), String> {
     if unsafe { libc::geteuid() } != 0 {
-        return Err("Administrator (root) privileges are required to install VeltService".to_owned());
+        return Err(
+            "Administrator (root) privileges are required to install VeltService".to_owned(),
+        );
     }
-    let exe_path = std::env::current_exe().map_err(|e| format!("Cannot resolve executable path: {e}"))?;
+    let exe_path =
+        std::env::current_exe().map_err(|e| format!("Cannot resolve executable path: {e}"))?;
     let exe_str = exe_path.to_string_lossy();
 
     // Stop existing daemon if loaded so plist/exe update happens cleanly.
@@ -334,7 +399,9 @@ use std::os::unix::fs::PermissionsExt;
 
 fn uninstall_service() -> Result<(), String> {
     if unsafe { libc::geteuid() } != 0 {
-        return Err("Administrator (root) privileges are required to remove VeltService".to_owned());
+        return Err(
+            "Administrator (root) privileges are required to remove VeltService".to_owned(),
+        );
     }
     let domain_target = format!("system/{SERVICE_LABEL}");
     let _ = run_launchctl(&["bootout", &domain_target]);
@@ -371,7 +438,9 @@ fn query_status() -> Result<(), String> {
             } else if reg.loaded {
                 println!("{SERVICE_NAME_STR}: stopped");
             } else {
-                println!("{SERVICE_NAME_STR}: not installed");
+                // Plist file exists on disk (RegistrationQuery::Found), so this daemon is
+                // installed even when launchctl cannot inspect system domain as non-root.
+                println!("{SERVICE_NAME_STR}: stopped (not loaded)");
             }
             Ok(())
         }
@@ -430,21 +499,27 @@ pub(crate) fn service_update_status() -> ServiceUpdateStatus {
     if !same_executable_path(&registration.configured_exe, &current_exe) {
         return ServiceUpdateStatus::Stale { start_service };
     }
-    if registration.running {
-        let Some(local_fp) = current_executable_fingerprint() else {
-            return ServiceUpdateStatus::Unknown;
-        };
-        match probe_running_service_fingerprint() {
-            ServiceBuildProbe::Fingerprint(remote_fp) if remote_fp == local_fp => {
+    // Query running daemon build fingerprint over IPC independently of `launchctl`
+    // privilege restrictions so non-root users still detect stale daemons.
+    let Some(local_fp) = current_executable_fingerprint() else {
+        return ServiceUpdateStatus::Unknown;
+    };
+    match probe_running_service_fingerprint() {
+        ServiceBuildProbe::Fingerprint(remote_fp) if remote_fp == local_fp => {
+            ServiceUpdateStatus::UpToDate
+        }
+        ServiceBuildProbe::Fingerprint(_) | ServiceBuildProbe::Unsupported => {
+            ServiceUpdateStatus::Stale {
+                start_service: true,
+            }
+        }
+        ServiceBuildProbe::Unavailable => {
+            if registration.running {
+                ServiceUpdateStatus::Unknown
+            } else {
                 ServiceUpdateStatus::UpToDate
             }
-            ServiceBuildProbe::Fingerprint(_) | ServiceBuildProbe::Unsupported => {
-                ServiceUpdateStatus::Stale { start_service: true }
-            }
-            ServiceBuildProbe::Unavailable => ServiceUpdateStatus::Unknown,
         }
-    } else {
-        ServiceUpdateStatus::UpToDate
     }
 }
 
@@ -454,12 +529,30 @@ mod tests {
 
     #[test]
     fn cli_arg_parsing_covers_all_modes() {
-        assert_eq!(parse_cli_args::<[&str; 0], _>([]), Ok(CliAction::RunAsService));
-        assert_eq!(parse_cli_args([SERVICE_RUN_FLAG]), Ok(CliAction::RunAsService));
-        assert_eq!(parse_cli_args([SERVICE_CONSOLE_FLAG]), Ok(CliAction::Console));
-        assert_eq!(parse_cli_args([SERVICE_INSTALL_FLAG]), Ok(CliAction::Install { start: false }));
-        assert_eq!(parse_cli_args([SERVICE_INSTALL_FLAG, "--start"]), Ok(CliAction::Install { start: true }));
-        assert_eq!(parse_cli_args([SERVICE_UNINSTALL_FLAG]), Ok(CliAction::Uninstall));
+        assert_eq!(
+            parse_cli_args::<[&str; 0], _>([]),
+            Ok(CliAction::RunAsService)
+        );
+        assert_eq!(
+            parse_cli_args([SERVICE_RUN_FLAG]),
+            Ok(CliAction::RunAsService)
+        );
+        assert_eq!(
+            parse_cli_args([SERVICE_CONSOLE_FLAG]),
+            Ok(CliAction::Console)
+        );
+        assert_eq!(
+            parse_cli_args([SERVICE_INSTALL_FLAG]),
+            Ok(CliAction::Install { start: false })
+        );
+        assert_eq!(
+            parse_cli_args([SERVICE_INSTALL_FLAG, "--start"]),
+            Ok(CliAction::Install { start: true })
+        );
+        assert_eq!(
+            parse_cli_args([SERVICE_UNINSTALL_FLAG]),
+            Ok(CliAction::Uninstall)
+        );
         assert_eq!(parse_cli_args([SERVICE_STATUS_FLAG]), Ok(CliAction::Status));
         assert_eq!(parse_cli_args([SERVICE_HELP_FLAG]), Ok(CliAction::Help));
         assert!(parse_cli_args(["--service-bogus"]).is_err());

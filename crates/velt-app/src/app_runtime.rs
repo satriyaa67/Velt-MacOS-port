@@ -131,6 +131,10 @@ impl VeltApp {
                 ui.is_elevated = is_elevated();
                 ui.taskbar_monitor_count = taskbar_monitor_count();
             }
+            #[cfg(target_os = "macos")]
+            if let Some(h) = self.hwnd {
+                velt_win32::set_taskmgr_replacement_hotkey(h, velt_core::is_taskmgr_replaced());
+            }
         }
         #[cfg(feature = "plus")]
         if matches!(

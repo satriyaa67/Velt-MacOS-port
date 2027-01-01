@@ -938,7 +938,12 @@ pub(crate) fn draw_details(
             let _ = write!(b, "{}", s.thread_count);
             kv(ui, tr("线程", "Threads"), b.as_str(), fmt_buf);
             let mut b = kit::StackFmt::<32>::new();
-            let _ = write!(b, "{:.2} GHz", s.cpu_mhz as f32 / 1000.0);
+            if s.cpu_mhz > 0 {
+                let _ = write!(b, "{:.2} GHz", s.cpu_mhz as f32 / 1000.0);
+            } else {
+                // Apple Silicon and other platforms without hw.cpufrequency report unknown MHz.
+                let _ = write!(b, "—");
+            }
             kv(ui, tr("速度", "Speed"), b.as_str(), fmt_buf);
         }
         PerfMetric::Memory => {

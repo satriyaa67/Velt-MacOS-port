@@ -577,6 +577,8 @@ pub unsafe fn DestroyWindow(hwnd: HWND) -> Result<()> {
     let win = TEST_WINDOWS.with(|m| m.borrow_mut().remove(&(hwnd.0 as usize)));
     if let Some(win) = win {
         unsafe {
+            // Avoid AppKit `close` auto-releasing before our explicit `release`.
+            msg_bool_arg(win, b"setReleasedWhenClosed:\0", false);
             msg0_void(win, b"close\0");
             msg0_void(win, b"release\0");
         }

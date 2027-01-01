@@ -71,11 +71,7 @@ pub fn extract_exe_icon(exe_path: &str) -> Option<IconPixels> {
             return None;
         }
         let icon_target = ffi_app_bundle_or_self(exe_path);
-        let icon = msg_id1_id(
-            ws,
-            b"iconForFile:\0",
-            nsstring(&icon_target),
-        );
+        let icon = msg_id1_id(ws, b"iconForFile:\0", nsstring(&icon_target));
         if icon.is_null() {
             msg_void0(pool, b"drain\0");
             return None;
@@ -128,6 +124,7 @@ pub fn extract_exe_icon(exe_path: &str) -> Option<IconPixels> {
         let ctx_cls = objc_getClass(b"NSGraphicsContext\0".as_ptr().cast());
         let ctx = msg_id1_id(ctx_cls, b"graphicsContextWithBitmapImageRep:\0", rep);
         if ctx.is_null() {
+            msg_void0(rep, b"release\0");
             msg_void0(pool, b"drain\0");
             return None;
         }
@@ -146,7 +143,10 @@ pub fn extract_exe_icon(exe_path: &str) -> Option<IconPixels> {
         };
         let from = CGRect {
             origin: CGPoint { x: 0.0, y: 0.0 },
-            size: CGSize { width: 0.0, height: 0.0 },
+            size: CGSize {
+                width: 0.0,
+                height: 0.0,
+            },
         };
         let draw_f: unsafe extern "C" fn(id, SEL, CGRect, CGRect, usize, f64) =
             std::mem::transmute(objc_msgSend as *const ());
@@ -158,8 +158,7 @@ pub fn extract_exe_icon(exe_path: &str) -> Option<IconPixels> {
             2, // NSCompositingOperationSourceOver
             1.0,
         );
-        let flush_f: unsafe extern "C" fn(id, SEL) =
-            std::mem::transmute(objc_msgSend as *const ());
+        let flush_f: unsafe extern "C" fn(id, SEL) = std::mem::transmute(objc_msgSend as *const ());
         flush_f(ctx, sel_registerName(b"flushGraphics\0".as_ptr().cast()));
 
         msg_id1_id(ctx_cls, b"setCurrentContext:\0", old_ctx);
@@ -183,6 +182,7 @@ pub fn extract_exe_icon(exe_path: &str) -> Option<IconPixels> {
                 None
             }
         };
+        msg_void0(rep, b"release\0");
         msg_void0(pool, b"drain\0");
         result
     }

@@ -68,14 +68,16 @@ pub(crate) fn list_process_fds(pid: u32) -> Vec<libc::proc_fdinfo> {
         let mut out = Vec::with_capacity(count);
         for i in 0..count {
             out.push(std::ptr::read_unaligned(
-                buf.as_ptr().add(i * stride) as *const libc::proc_fdinfo,
+                buf.as_ptr().add(i * stride) as *const libc::proc_fdinfo
             ));
         }
         out
     }
 }
 
-pub(crate) fn socket_ports_for_pid(pid: u32) -> Vec<(PortProtocol, String, u16, &'static str, i32)> {
+pub(crate) fn socket_ports_for_pid(
+    pid: u32,
+) -> Vec<(PortProtocol, String, u16, &'static str, i32)> {
     let mut out = Vec::new();
     for fd in list_process_fds(pid) {
         if fd.proc_fdtype != libc::PROX_FDTYPE_SOCKET as u32 || fd.proc_fd < 0 {
@@ -105,7 +107,13 @@ pub(crate) fn socket_ports_for_pid(pid: u32) -> Vec<(PortProtocol, String, u16, 
         }
         let addr_bytes = &s.bytes[OFF_IN_LADDR..OFF_IN_LADDR + 16];
         let local_addr = if vflag == 1 {
-            Ipv4Addr::new(addr_bytes[12], addr_bytes[13], addr_bytes[14], addr_bytes[15]).to_string()
+            Ipv4Addr::new(
+                addr_bytes[12],
+                addr_bytes[13],
+                addr_bytes[14],
+                addr_bytes[15],
+            )
+            .to_string()
         } else {
             let mut a = [0u8; 16];
             a.copy_from_slice(addr_bytes);
@@ -125,43 +133,113 @@ pub(crate) fn socket_ports_for_pid(pid: u32) -> Vec<(PortProtocol, String, u16, 
             }
         } else if protocol_num == 17 {
             // UDP sockets with a local bound port.
-            out.push((PortProtocol::Udp, local_addr, local_port, "BOUND", fd.proc_fd));
+            out.push((
+                PortProtocol::Udp,
+                local_addr,
+                local_port,
+                "BOUND",
+                fd.proc_fd,
+            ));
         }
     }
     out
+}
+
+fn all_system_pids() -> Vec<u32> {
+    unsafe {
+        // SAFETY: proc_listpids with null buffer returns required byte count; second call fills buffer.
+        let bytes = libc::proc_listpids(1, 0, std::ptr::null_mut(), 0);
+        if bytes <= 0 {
+            return Vec::new();
+        }
+        let mut buf = vec![0i32; (bytes as usize / std::mem::size_of::<i32>()) + 64];
+        let got = libc::proc_listpids(
+            1,
+            0,
+            buf.as_mut_ptr().cast(),
+            (buf.len() * std::mem::size_of::<i32>()) as i32,
+        );
+        if got <= 0 {
+            return Vec::new();
+        }
+        let count = (got as usize / std::mem::size_of::<i32>()).min(buf.len());
+        buf.into_iter()
+            .take(count)
+            .filter(|&p| p > 0)
+            .map(|p| p as u32)
+            .collect()
+    }
+}
+
+fn process_short_name(pid: u32) -> Option<String> {
+    if pid == 0 || pid > i32::MAX as u32 {
+        return None;
+    }
+    unsafe {
+        // SAFETY: fixed-size C buffer filled by proc_pidinfo for PROC_PIDTBSDINFO.
+        let mut bsd: libc::proc_bsdinfo = std::mem::zeroed();
+        let got = libc::proc_pidinfo(
+            pid as i32,
+            libc::PROC_PIDTBSDINFO,
+            0,
+            (&mut bsd as *mut libc::proc_bsdinfo).cast(),
+            std::mem::size_of::<libc::proc_bsdinfo>() as i32,
+        );
+        if got as usize != std::mem::size_of::<libc::proc_bsdinfo>() {
+            return None;
+        }
+        let name = std::ffi::CStr::from_ptr(bsd.pbi_name.as_ptr())
+            .to_string_lossy()
+            .into_owned();
+        if name.is_empty() { None } else { Some(name) }
+    }
 }
 
 pub(crate) fn collect(
     _buffer: &mut Vec<u8>,
     processes: &[ProcessSample],
 ) -> Result<Vec<ListeningPort>, CoreError> {
-    let names: HashMap<u32, &str> = processes.iter().map(|p| (p.pid, p.name.as_str())).collect();
+    let names: HashMap<u32, String> = processes.iter().map(|p| (p.pid, p.name.clone())).collect();
+    let mut pids: Vec<u32> = processes
+        .iter()
+        .map(|p| p.pid)
+        .filter(|&p| p > 0 && p <= i32::MAX as u32)
+        .collect();
+    if pids.is_empty() {
+        // Match Windows GetExtendedTcpTable semantics: an empty process list means
+        // system-wide port enumeration rather than an empty result set.
+        pids = all_system_pids();
+    }
     let mut seen = BTreeSet::new();
     let mut ports = Vec::new();
-    for p in processes {
-        if p.pid == 0 || p.pid > i32::MAX as u32 {
-            continue;
-        }
-        for (protocol, local_addr, local_port, state, _) in socket_ports_for_pid(p.pid) {
-            let key = (protocol, local_port, p.pid, local_addr.clone());
+    for pid in pids {
+        for (protocol, local_addr, local_port, state, _) in socket_ports_for_pid(pid) {
+            let key = (protocol, local_port, pid, local_addr.clone());
             if !seen.insert(key) {
                 continue;
             }
+            let process_name = names
+                .get(&pid)
+                .cloned()
+                .or_else(|| process_short_name(pid))
+                .unwrap_or_else(|| format!("PID {pid}"));
             ports.push(ListeningPort {
                 protocol,
                 local_addr,
                 local_port,
-                pid: p.pid,
-                process_name: names
-                    .get(&p.pid)
-                    .map_or_else(|| format!("PID {}", p.pid), |n| (*n).to_owned()),
+                pid,
+                process_name,
                 state,
             });
         }
     }
     ports.sort_by(|a, b| {
-        (a.local_port, a.protocol, a.pid, &a.local_addr)
-            .cmp(&(b.local_port, b.protocol, b.pid, &b.local_addr))
+        (a.local_port, a.protocol, a.pid, &a.local_addr).cmp(&(
+            b.local_port,
+            b.protocol,
+            b.pid,
+            &b.local_addr,
+        ))
     });
     Ok(ports)
 }
@@ -192,5 +270,14 @@ mod tests {
             }),
             "expected listener on port {expected_port}, got {found:?}"
         );
+
+        // Empty process slice must still find the system's listening sockets (O2).
+        let via_collect = super::collect(&mut Vec::new(), &[]).unwrap();
+        assert!(via_collect.iter().any(|p| {
+            p.pid == std::process::id()
+                && p.local_port == expected_port
+                && p.local_addr == "127.0.0.1"
+                && p.protocol == super::PortProtocol::Tcp
+        }));
     }
 }

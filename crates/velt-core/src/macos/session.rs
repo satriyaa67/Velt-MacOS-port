@@ -2,8 +2,8 @@
 
 pub use crate::macos::models::{SessionState, UserSession};
 
-use crate::macos::ffi;
 use crate::CoreError;
+use crate::macos::ffi;
 use std::collections::BTreeMap;
 
 const EPOCH_DIFF_SECS: u64 = 11_644_473_600;
@@ -33,11 +33,17 @@ pub fn list_user_sessions() -> Result<Vec<UserSession>, CoreError> {
                     .ok()
                     .and_then(|c| unsafe {
                         let pw = libc::getpwnam(c.as_ptr());
-                        if pw.is_null() { None } else { Some((*pw).pw_uid) }
+                        if pw.is_null() {
+                            None
+                        } else {
+                            Some((*pw).pw_uid)
+                        }
                     });
                 let session_id = uid.unwrap_or_else(|| {
                     // Stable hash for unusual session names.
-                    tty.bytes().fold(1000u32, |acc, b| acc.wrapping_mul(31).wrapping_add(b as u32))
+                    tty.bytes().fold(1000u32, |acc, b| {
+                        acc.wrapping_mul(31).wrapping_add(b as u32)
+                    })
                 });
                 let is_console = tty == "console" || tty.starts_with("console");
                 sessions.entry(session_id).or_insert_with(|| UserSession {
@@ -45,7 +51,11 @@ pub fn list_user_sessions() -> Result<Vec<UserSession>, CoreError> {
                     username: username.clone(),
                     domain: local_host_name(),
                     session_name: tty.clone(),
-                    state: if is_console { SessionState::Active } else { SessionState::Connected },
+                    state: if is_console {
+                        SessionState::Active
+                    } else {
+                        SessionState::Connected
+                    },
                     logon_time: filetime_now(),
                 });
             }
@@ -80,14 +90,15 @@ fn find_session(session_id: u32) -> Result<UserSession, CoreError> {
 }
 
 pub fn disconnect_session(session_id: u32) -> Result<(), CoreError> {
-    // Disconnecting an idle TTY session: HUP session leaders for that uid (excluding GUI uid).
+    // macOS has no non-destructive Windows-style "disconnect session" primitive.
+    // Never run `pkill -HUP -u <uid>` here: it signals *all* processes of that user
+    // (GUI apps, daemons, other TTY sessions) and causes irreversible data loss.
     let uid = session_id as libc::uid_t;
     if uid == unsafe { libc::geteuid() } {
-        return logoff_session(session_id);
+        // Never implicitly log out the active user's desktop on a "disconnect" request.
+        return Err(CoreError::AccessDenied);
     }
-    let target = uid.to_string();
-    let ok = ffi::run_status("/usr/bin/pkill", &["-HUP", "-u", &target]);
-    if ok { Ok(()) } else { Err(CoreError::AccessDenied) }
+    Err(CoreError::AccessDenied)
 }
 
 pub fn disconnect_session_for_instance(expected: &UserSession) -> Result<(), CoreError> {
@@ -111,7 +122,11 @@ pub fn logoff_session(session_id: u32) -> Result<(), CoreError> {
     if session_id == current_uid {
         let script = "tell application \"System Events\" to log out";
         let ok = ffi::run_status("/usr/bin/osascript", &["-e", script]);
-        return if ok { Ok(()) } else { Err(CoreError::AccessDenied) };
+        return if ok {
+            Ok(())
+        } else {
+            Err(CoreError::AccessDenied)
+        };
     }
     disconnect_session(session_id)
 }

@@ -217,6 +217,8 @@ pub(crate) struct PillEntry {
     pub drag_start_origin: Cell<CGPoint>,
     pub alive: Cell<bool>,
     pub synthetic: bool,
+    /// Active animation clip rect in local view points (top-left origin), if morphing.
+    pub anim_clip: Cell<Option<(f64, f64, f64, f64)>>,
 }
 
 fn is_main_thread() -> bool {
@@ -254,8 +256,10 @@ pub(crate) fn request_pill_paint(ptr: usize) {
     dispatch_main(move || {
         if let Some(e) = get_pill(ptr) {
             if e.alive.get() && !e.synthetic {
-                let mut h = e.handler.borrow_mut();
-                h.on_pill_paint(e.hwnd);
+                // Avoid RefCell panics if a nested modal menu loop pumps main queue blocks.
+                if let Ok(mut h) = e.handler.try_borrow_mut() {
+                    h.on_pill_paint(e.hwnd);
+                }
             }
         }
     });
@@ -341,6 +345,7 @@ pub fn create_pill_window<P: PillHandler>(
             drag_start_origin: Cell::new(CGPoint::default()),
             alive: Cell::new(true),
             synthetic: true,
+            anim_clip: Cell::new(None),
         });
         PILLS.with(|m| {
             m.borrow_mut().insert(hwnd.0 as usize, entry.clone());
@@ -436,6 +441,7 @@ pub fn create_pill_window<P: PillHandler>(
             drag_start_origin: Cell::new(CGPoint::default()),
             alive: Cell::new(true),
             synthetic: false,
+            anim_clip: Cell::new(None),
         });
         PILLS.with(|m| {
             m.borrow_mut().insert(view as usize, entry.clone());
@@ -465,13 +471,102 @@ pub fn resize_pill_window(hwnd: HWND, width: i32, height: i32) {
 }
 
 pub fn apply_pill_region(hwnd: HWND, _width: i32, _height: i32, _radius_px: i32) {
-    // Floating pill surfaces draw their own rounded corners and custom shadows inside the
-    // transparent NSWindow; no GDI region mask is needed on CoreAnimation.
-    let _ = hwnd;
+    // Non-animated state: clear any temporary animation mask so the full canvas renders.
+    if let Some(e) = get_pill(hwnd.0 as usize) {
+        e.anim_clip.set(None);
+        if !e.synthetic {
+            unsafe {
+                let layer = send_id0(e.view, "layer");
+                if !layer.is_null() {
+                    send_void1_id(layer, "setMask:", std::ptr::null_mut());
+                }
+            }
+        }
+    }
 }
 
-pub fn apply_animated_pill_region(hwnd: HWND, x: i32, y: i32, w: i32, h: i32, _radius_px: i32) {
-    sync_pill_exact_rect(hwnd, x, y, w, h, true);
+pub fn apply_animated_pill_region(hwnd: HWND, x: i32, y: i32, w: i32, h: i32, radius_px: i32) {
+    // Matches Win32 SetWindowRgn semantics: `x, y, w, h` are *window-local* pixel offsets
+    // and the window's own screen rectangle NEVER moves during the morph (O3).
+    if w <= 0 || h <= 0 {
+        return;
+    }
+    let Some(e) = get_pill(hwnd.0 as usize) else { return };
+    let scale = if e.synthetic { 1.0 } else { pill_scale(&e) }.max(0.1);
+    let x_pt = x as f64 / scale;
+    let y_pt = y as f64 / scale;
+    let w_pt = w as f64 / scale;
+    let h_pt = h as f64 / scale;
+    e.anim_clip.set(Some((x_pt, y_pt, w_pt, h_pt)));
+    if e.synthetic {
+        return;
+    }
+    unsafe {
+        let layer = send_id0(e.view, "layer");
+        if layer.is_null() {
+            return;
+        }
+        let bounds = send_rect0(e.view, "bounds");
+        let layer_w = bounds.size.width.max(1.0);
+        let layer_h = bounds.size.height.max(1.0);
+        // CALayer coordinates default to bottom-left unless geometryFlipped is set.
+        let flipped = send_bool0(layer, "geometryFlipped");
+        let y_layer = if flipped {
+            y_pt
+        } else {
+            (layer_h - y_pt - h_pt).max(0.0)
+        };
+        let r_pt = (radius_px as f64 / scale).clamp(0.0, (w_pt.min(h_pt)) * 0.5);
+        #[link(name = "CoreGraphics", kind = "framework")]
+        unsafe extern "C" {
+            fn CGPathCreateWithRoundedRect(
+                rect: CGRect,
+                cornerWidth: f64,
+                cornerHeight: f64,
+                transform: *const c_void,
+            ) -> *const c_void;
+            fn CGPathRelease(path: *const c_void);
+        }
+        send_void0(cls("CATransaction"), "begin");
+        send_void_bool(cls("CATransaction"), "setDisableActions:", true);
+
+        let mask = send_id0(send_id0(cls("CAShapeLayer"), "alloc"), "init");
+        if !mask.is_null() {
+            send_void_rect(
+                mask,
+                "setFrame:",
+                CGRect {
+                    origin: CGPoint { x: 0.0, y: 0.0 },
+                    size: CGSize {
+                        width: layer_w,
+                        height: layer_h,
+                    },
+                },
+            );
+            let path = CGPathCreateWithRoundedRect(
+                CGRect {
+                    origin: CGPoint {
+                        x: x_pt.max(0.0),
+                        y: y_layer,
+                    },
+                    size: CGSize {
+                        width: w_pt.min(layer_w).max(1.0),
+                        height: h_pt.min(layer_h).max(1.0),
+                    },
+                },
+                r_pt,
+                r_pt,
+                std::ptr::null(),
+            );
+            if !path.is_null() {
+                send_void1_id(mask, "setPath:", path as id);
+                CGPathRelease(path);
+            }
+            send_void1_id(layer, "setMask:", mask);
+            send_void0(mask, "release");
+        }
+        send_void0(cls("CATransaction"), "commit");
+    }
 }
 
 pub fn pill_work_area(hwnd: HWND) -> Option<RECT> {
@@ -621,9 +716,9 @@ pub fn pill_is_dragging(hwnd: HWND) -> bool {
     get_pill(hwnd.0 as usize).is_some_and(|e| e.dragging.get() && e.drag_moved.get())
 }
 
-pub fn is_foreground_fullscreen(_main_hwnd: HWND, _pill_hwnd: HWND) -> bool {
-    // Checked by fullscreen_covers_pill for screen-covering windows.
-    false
+pub fn is_foreground_fullscreen(main_hwnd: HWND, pill_hwnd: HWND) -> bool {
+    // Use the same real screen-covering window detection that drives auto-hide (O10).
+    fullscreen_covers_pill(main_hwnd, pill_hwnd)
 }
 
 pub fn fullscreen_covers_pill(main_hwnd: HWND, pill_hwnd: HWND) -> bool {
@@ -647,11 +742,25 @@ pub fn fullscreen_covers_pill(main_hwnd: HWND, pill_hwnd: HWND) -> bool {
         static kCGWindowBounds: *const c_void;
     }
     unsafe {
-        let screen = send_id0(cls("NSScreen"), "mainScreen");
-        if screen.is_null() {
-            return false;
+        // Match a window covering any NSScreen frame (origin + size), not only mainScreen.
+        let screens = send_id0(cls("NSScreen"), "screens");
+        let mut screen_frames: Vec<CGRect> = Vec::new();
+        if !screens.is_null() {
+            let count = send_isize0(screens, "count").max(0).min(16);
+            for i in 0..count {
+                let sc = send_id_at_index(screens, i);
+                if !sc.is_null() {
+                    screen_frames.push(send_rect0(sc, "frame"));
+                }
+            }
         }
-        let sf = send_rect0(screen, "frame");
+        if screen_frames.is_empty() {
+            let screen = send_id0(cls("NSScreen"), "mainScreen");
+            if screen.is_null() {
+                return false;
+            }
+            screen_frames.push(send_rect0(screen, "frame"));
+        }
         let list = CGWindowListCopyWindowInfo(1, 0);
         if list.is_null() {
             return false;
@@ -673,8 +782,17 @@ pub fn fullscreen_covers_pill(main_hwnd: HWND, pill_hwnd: HWND) -> bool {
             let mut r = CGRect::default();
             if bv.is_null() || !CGRectMakeWithDictionaryRepresentation(bv, &mut r) { continue; }
             // Screen size in points == CGWindow bounds in points for full-screen windows.
-            if r.size.width >= sf.size.width - 1.0 && r.size.height >= sf.size.height - 1.0 {
-                covers = true;
+            for sf in &screen_frames {
+                if (r.origin.x - sf.origin.x).abs() <= 1.0
+                    && (r.origin.y - sf.origin.y).abs() <= 1.0
+                    && r.size.width >= sf.size.width - 1.0
+                    && r.size.height >= sf.size.height - 1.0
+                {
+                    covers = true;
+                    break;
+                }
+            }
+            if covers {
                 break;
             }
         }
@@ -830,10 +948,52 @@ fn ensure_pill_class() {
         add!("mouseUp:", p_mouse_up as extern "C" fn(id, SEL, id));
         add!("mouseMoved:", p_mouse_move as extern "C" fn(id, SEL, id));
         add!("mouseExited:", p_mouse_leave as extern "C" fn(id, SEL, id));
-        add!("rightMouseDown:", p_right_click as extern "C" fn(id, SEL, id));
+        // Right-click menu opens on mouse-up only (avoids double menu on a single click, O4).
+        add!("rightMouseDown:", p_right_down as extern "C" fn(id, SEL, id));
         add!("rightMouseUp:", p_right_click as extern "C" fn(id, SEL, id));
+        add_method(
+            c,
+            "hitTest:",
+            p_hit_test as *const c_void,
+            b"@@:{CGRect={CGPoint=dd}{CGSize=dd}}\0",
+        );
         objc_registerClassPair(c);
     });
+}
+
+fn send_id_at_index(arr: id, idx: isize) -> id {
+    unsafe {
+        let f: unsafe extern "C" fn(id, SEL, isize) -> id =
+            std::mem::transmute(objc_msgSend as *const ());
+        f(arr, sel("objectAtIndex:"), idx)
+    }
+}
+
+extern "C" fn p_right_down(_v: id, _s: SEL, _e: id) {}
+
+extern "C" fn p_hit_test(v: id, _s: SEL, point: CGPoint) -> id {
+    let Some(entry) = get_pill(v as usize) else {
+        return std::ptr::null_mut();
+    };
+    if !entry.alive.get() {
+        return std::ptr::null_mut();
+    }
+    unsafe {
+        let sup = send_id0(v, "superview");
+        let f: unsafe extern "C" fn(id, SEL, CGPoint, id) -> CGPoint =
+            std::mem::transmute(objc_msgSend as *const ());
+        let local = f(v, sel("convertPoint:fromView:"), point, sup);
+        let b = send_rect0(v, "bounds");
+        if local.x < 0.0 || local.y < 0.0 || local.x > b.size.width || local.y > b.size.height {
+            return std::ptr::null_mut();
+        }
+        if let Some((cx, cy, cw, ch)) = entry.anim_clip.get() {
+            if local.x < cx || local.x > cx + cw || local.y < cy || local.y > cy + ch {
+                return std::ptr::null_mut();
+            }
+        }
+        v
+    }
 }
 
 extern "C" fn p_is_flipped(_v: id, _s: SEL) -> bool {

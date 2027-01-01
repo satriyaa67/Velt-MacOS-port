@@ -241,6 +241,25 @@ pub fn release_registered_hotkey(_hwnd: HWND, id: i32) -> Result<(), &'static st
     Ok(())
 }
 
+pub(crate) fn set_taskmgr_replacement_hotkey(hwnd: HWND, enabled: bool) {
+    const ESC_KEYCODE_MAC: u32 = 0x35; // kVK_Escape
+    let exists = registry()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .contains_key(&TASKMGR_REPLACEMENT_HOTKEY_ID);
+    if enabled && !exists {
+        let _ = register_entry(
+            hwnd,
+            TASKMGR_REPLACEMENT_HOTKEY_ID,
+            ESC_KEYCODE_MAC,
+            SHIFT_KEY | CONTROL_KEY,
+            None,
+        );
+    } else if !enabled && exists {
+        let _ = release_registered_hotkey(hwnd, TASKMGR_REPLACEMENT_HOTKEY_ID);
+    }
+}
+
 pub fn set_global_hotkey(
     hwnd: HWND,
     id: i32,

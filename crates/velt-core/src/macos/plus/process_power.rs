@@ -402,7 +402,7 @@ fn read_entitlement_privileges(pid: u32) -> Vec<ProcessPrivilegeInfo> {
         CFRelease(url);
         if s1 != 0 || code.is_null() { return out; }
         let mut info_raw: *mut c_void = std::ptr::null_mut();
-        let s2 = SecCodeCopySigningInformation(code, 0, &mut info_raw);
+        let s2 = SecCodeCopySigningInformation(code, 1 << 1, &mut info_raw);
         let info: CFRef = info_raw as CFRef;
         CFRelease(code);
         if s2 != 0 || info.is_null() { return out; }

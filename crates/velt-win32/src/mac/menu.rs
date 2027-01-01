@@ -50,19 +50,29 @@ fn ensure_menu_class() {
             };
         }
         add!("isFlipped", m_is_flipped as extern "C" fn(id, SEL) -> bool);
+        add_method(
+            c,
+            "acceptsFirstResponder",
+            m_accepts_first as *const c_void,
+            b"B@:\0",
+        );
         add!("drawRect:", m_draw_rect as extern "C" fn(id, SEL, CGRect));
-        add!("mouseMoved:", m_mouse_move as extern "C" fn(id, SEL, id));
-        add!("mouseEntered:", m_mouse_move as extern "C" fn(id, SEL, id));
-        add!("mouseExited:", m_mouse_exit as extern "C" fn(id, SEL, id));
-        add!("mouseDown:", m_mouse_down as extern "C" fn(id, SEL, id));
-        add!("mouseDragged:", m_mouse_move as extern "C" fn(id, SEL, id));
-        add!("mouseUp:", m_mouse_up as extern "C" fn(id, SEL, id));
-        add!("rightMouseDown:", m_cancel as extern "C" fn(id, SEL, id));
-        add!("rightMouseUp:", m_cancel as extern "C" fn(id, SEL, id));
-        add!("keyDown:", m_key_down as extern "C" fn(id, SEL, id));
-        add!("scrollWheel:", m_scroll as extern "C" fn(id, SEL, id));
+        add_method(c, "mouseMoved:", m_mouse_move as *const c_void, b"v@:@\0");
+        add_method(c, "mouseEntered:", m_mouse_move as *const c_void, b"v@:@\0");
+        add_method(c, "mouseExited:", m_mouse_exit as *const c_void, b"v@:@\0");
+        add_method(c, "mouseDown:", m_mouse_down as *const c_void, b"v@:@\0");
+        add_method(c, "mouseDragged:", m_mouse_move as *const c_void, b"v@:@\0");
+        add_method(c, "mouseUp:", m_mouse_up as *const c_void, b"v@:@\0");
+        add_method(c, "rightMouseDown:", m_cancel as *const c_void, b"v@:@\0");
+        add_method(c, "rightMouseUp:", m_cancel as *const c_void, b"v@:@\0");
+        add_method(c, "keyDown:", m_key_down as *const c_void, b"v@:@\0");
+        add_method(c, "scrollWheel:", m_scroll as *const c_void, b"v@:@\0");
         objc_registerClassPair(c);
     });
+}
+
+extern "C" fn m_accepts_first(_v: id, _s: SEL) -> bool {
+    true
 }
 
 extern "C" fn m_is_flipped(_v: id, _s: SEL) -> bool {
@@ -163,6 +173,7 @@ fn run_menu<H: PopupMenuHandler>(
     is_tray: bool,
 ) -> Option<usize> {
     ensure_menu_class();
+    crate::shell_mac::ensure_classes();
     unsafe {
         let pool = pool_new();
         let w_pt = logical_w.max(120.0).round() as f64;
@@ -202,7 +213,7 @@ fn run_menu<H: PopupMenuHandler>(
         }
 
         let win = send_init_window(
-            send_id0(cls("NSWindow"), "alloc"),
+            send_id0(cls("VeltMacWindow"), "alloc"),
             CGRect {
                 origin: CGPoint { x: origin_x, y: origin_y },
                 size: CGSize { width: w_pt, height: h_pt },
@@ -277,6 +288,8 @@ fn run_menu<H: PopupMenuHandler>(
         }
 
         send_void0(win, "orderFrontRegardless");
+        // Ensure borderless menu window is key so keyDown: (Esc) reaches the menu view.
+        send_void0(win, "makeKeyWindow");
         send_void1_id(win, "makeFirstResponder:", view);
 
         // Custom modal event loop (like Win32's menu loop):
@@ -288,6 +301,7 @@ fn run_menu<H: PopupMenuHandler>(
         let mut prev_left_down = unsafe { CGEventSourceButtonState(1, 0) }; // kCGEventSourceStateCombinedSessionState = 1
         let start_time = Instant::now();
         let mut outside_check_grace = Instant::now() + Duration::from_millis(120);
+        crate::shell_mac::set_menu_modal_active(true);
 
         loop {
             let result = selected.get();
@@ -333,6 +347,7 @@ fn run_menu<H: PopupMenuHandler>(
             Some(usize::MAX) | None => None,
             Some(v) => Some(v),
         };
+        crate::shell_mac::set_menu_modal_active(false);
 
         MENUS.with(|m| {
             m.borrow_mut().remove(&(view as usize));
@@ -342,6 +357,7 @@ fn run_menu<H: PopupMenuHandler>(
         send_void0(win, "close");
         send_void0(win, "release");
         pool_drain(pool);
+        crate::shell_mac::request_main_paint();
         result
     }
 }

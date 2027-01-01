@@ -9,8 +9,8 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
-const LATEST_API: &str = "https://api.github.com/repos/XingLingQAQ/Velt/releases/latest";
-const LATEST_WEB: &str = "https://github.com/XingLingQAQ/Velt/releases/latest";
+const LATEST_API: &str = "https://api.github.com/repos/satriyaa67/Velt-MacOS-port/releases/latest";
+const LATEST_WEB: &str = "https://github.com/satriyaa67/Velt-MacOS-port/releases/latest";
 
 fn curl_text(url: &str, timeout_secs: u64) -> Result<String, String> {
     if !url.starts_with("https://") {
@@ -79,7 +79,16 @@ pub fn check_latest_release(current_version: &str) -> Result<ReleaseInfo, String
         Err(primary_err) => {
             // Fallback to HTML redirect tag lookup.
             let effective = std::process::Command::new("/usr/bin/curl")
-                .args(["-fsSLI", "-o", "/dev/null", "-w", "%{url_effective}", "--max-time", "15", LATEST_WEB])
+                .args([
+                    "-fsSLI",
+                    "-o",
+                    "/dev/null",
+                    "-w",
+                    "%{url_effective}",
+                    "--max-time",
+                    "15",
+                    LATEST_WEB,
+                ])
                 .output()
                 .ok()
                 .filter(|o| o.status.success())
@@ -89,28 +98,55 @@ pub fn check_latest_release(current_version: &str) -> Result<ReleaseInfo, String
             if tag.is_empty() {
                 return Err("Could not determine latest release tag".to_owned());
             }
-            return Ok(build_release_summary(&tag, LATEST_WEB, "", None, None, None, None, current_version));
+            return Ok(build_release_summary(
+                &tag,
+                LATEST_WEB,
+                "",
+                None,
+                None,
+                None,
+                None,
+                current_version,
+            ));
         }
     };
     let v: serde_json::Value = serde_json::from_str(&body).map_err(|e| e.to_string())?;
     if let Some(msg) = v.get("message").and_then(|m| m.as_str()) {
         return Err(msg.to_owned());
     }
-    let tag = v.get("tag_name").and_then(|t| t.as_str()).unwrap_or("").to_owned();
+    let tag = v
+        .get("tag_name")
+        .and_then(|t| t.as_str())
+        .unwrap_or("")
+        .to_owned();
     if tag.is_empty() {
         return Err("Release JSON has no tag_name".to_owned());
     }
-    let html_url = v.get("html_url").and_then(|t| t.as_str()).unwrap_or(LATEST_WEB).to_owned();
+    let html_url = v
+        .get("html_url")
+        .and_then(|t| t.as_str())
+        .unwrap_or(LATEST_WEB)
+        .to_owned();
     let summary = v.get("body").and_then(|t| t.as_str()).unwrap_or("");
-    let published = v.get("published_at").and_then(|t| t.as_str()).map(str::to_owned);
+    let published = v
+        .get("published_at")
+        .and_then(|t| t.as_str())
+        .map(str::to_owned);
     let prerelease = v.get("prerelease").and_then(|t| t.as_bool());
-    let assets = v.get("assets").and_then(|a| a.as_array()).cloned().unwrap_or_default();
+    let assets = v
+        .get("assets")
+        .and_then(|a| a.as_array())
+        .cloned()
+        .unwrap_or_default();
     let mut mac_assets: Vec<(i32, &serde_json::Value)> = Vec::new();
     let mut sums_url = None;
     for asset in &assets {
         let name = asset.get("name").and_then(|n| n.as_str()).unwrap_or("");
         if name.eq_ignore_ascii_case("SHA256SUMS.txt") {
-            sums_url = asset.get("browser_download_url").and_then(|u| u.as_str()).map(str::to_owned);
+            sums_url = asset
+                .get("browser_download_url")
+                .and_then(|u| u.as_str())
+                .map(str::to_owned);
         }
         if is_macos_asset_name(name) {
             mac_assets.push((score_asset(name), asset));
@@ -122,9 +158,7 @@ pub fn check_latest_release(current_version: &str) -> Result<ReleaseInfo, String
         .and_then(|a| a.get("browser_download_url"))
         .and_then(|u| u.as_str())
         .map(str::to_owned);
-    let asset_size = chosen
-        .and_then(|a| a.get("size"))
-        .and_then(|s| s.as_u64());
+    let asset_size = chosen.and_then(|a| a.get("size")).and_then(|s| s.as_u64());
     Ok(build_release_summary(
         &tag,
         &html_url,
@@ -166,7 +200,10 @@ fn valid_github_url(url: &str) -> bool {
         let host = rest.split('/').next().unwrap_or("").to_ascii_lowercase();
         return matches!(
             host.as_str(),
-            "github.com" | "objects.githubusercontent.com" | "release-assets.githubusercontent.com" | "api.github.com"
+            "github.com"
+                | "objects.githubusercontent.com"
+                | "release-assets.githubusercontent.com"
+                | "api.github.com"
         );
     }
     false
@@ -210,7 +247,14 @@ pub fn download_and_apply_update(
     let target = dir.join(filename);
     let timeout = "300".to_owned();
     let out = std::process::Command::new("/usr/bin/curl")
-        .args(["-fSL", "--max-time", &timeout, "-o", &target.to_string_lossy(), download_url])
+        .args([
+            "-fSL",
+            "--max-time",
+            &timeout,
+            "-o",
+            &target.to_string_lossy(),
+            download_url,
+        ])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
@@ -218,7 +262,10 @@ pub fn download_and_apply_update(
         .map_err(|e| e.to_string())?;
     if !out.status.success() {
         let _ = fs::remove_file(&target);
-        return Err(format!("Download failed: {}", String::from_utf8_lossy(&out.stderr).trim()));
+        return Err(format!(
+            "Download failed: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
     }
 
     if let Some(sums) = sha256sums_url.filter(|s| valid_github_url(s)) {
@@ -240,14 +287,28 @@ pub fn download_and_apply_update(
     fs::create_dir_all(&stage_dir).map_err(|e| e.to_string())?;
 
     let staged_app = if lower.ends_with(".zip") {
-        let ok = ffi::run_status("/usr/bin/ditto", &["-x", "-k", &target.to_string_lossy(), &stage_dir.to_string_lossy()]);
+        let ok = ffi::run_status(
+            "/usr/bin/ditto",
+            &[
+                "-x",
+                "-k",
+                &target.to_string_lossy(),
+                &stage_dir.to_string_lossy(),
+            ],
+        );
         if !ok {
             return Err("Failed to extract macOS ZIP archive with ditto".to_owned());
         }
         find_app_in_dir(&stage_dir).ok_or_else(|| "Archive contains no .app bundle".to_owned())?
     } else if lower.ends_with(".dmg") {
         let plist_out = std::process::Command::new("/usr/bin/hdiutil")
-            .args(["attach", "-nobrowse", "-readonly", "-plist", &target.to_string_lossy()])
+            .args([
+                "attach",
+                "-nobrowse",
+                "-readonly",
+                "-plist",
+                &target.to_string_lossy(),
+            ])
             .output()
             .map_err(|e| e.to_string())?;
         if !plist_out.status.success() {
@@ -255,17 +316,23 @@ pub fn download_and_apply_update(
         }
         let mount_point = mount_point_from_plist(&plist_out.stdout)
             .ok_or_else(|| "Could not locate mounted DMG volume".to_owned())?;
-        let src_app = find_app_in_dir(&mount_point)
-            .ok_or_else(|| "DMG contains no .app bundle".to_owned());
+        let src_app =
+            find_app_in_dir(&mount_point).ok_or_else(|| "DMG contains no .app bundle".to_owned());
         let dest_app = match src_app {
             Ok(app) => {
                 let dest = stage_dir.join(app.file_name().unwrap_or_default());
-                let copied = ffi::run_status("/usr/bin/ditto", &[&app.to_string_lossy(), &dest.to_string_lossy()]);
+                let copied = ffi::run_status(
+                    "/usr/bin/ditto",
+                    &[&app.to_string_lossy(), &dest.to_string_lossy()],
+                );
                 if copied { Some(dest) } else { None }
             }
             Err(_) => None,
         };
-        let _ = ffi::run_status("/usr/bin/hdiutil", &["detach", "-quiet", &mount_point.to_string_lossy()]);
+        let _ = ffi::run_status(
+            "/usr/bin/hdiutil",
+            &["detach", "-quiet", &mount_point.to_string_lossy()],
+        );
         dest_app.ok_or_else(|| "Failed to copy staged .app from DMG".to_owned())?
     } else {
         return Err("Unsupported macOS package format".to_owned());
@@ -294,7 +361,9 @@ fn find_app_in_dir(dir: &Path) -> Option<PathBuf> {
     let rd = fs::read_dir(dir).ok()?;
     for entry in rd.flatten() {
         let p = entry.path();
-        if p.file_name().is_some_and(|n| n.to_string_lossy().starts_with('.')) {
+        if p.file_name()
+            .is_some_and(|n| n.to_string_lossy().starts_with('.'))
+        {
             continue;
         }
         if p.extension().is_some_and(|e| e == "app") && p.is_dir() {
@@ -326,7 +395,10 @@ pub fn signal_update_ready() {
 
 pub fn run_update_helper(staged_app: &Path, old_pid: u32) -> Result<(), String> {
     if !staged_app.is_dir() || staged_app.extension().is_none_or(|e| e != "app") {
-        return Err(format!("Staged app bundle not found: {}", staged_app.display()));
+        return Err(format!(
+            "Staged app bundle not found: {}",
+            staged_app.display()
+        ));
     }
     // Determine destination .app path.
     let current_exe = std::env::current_exe().map_err(|e| e.to_string())?;
@@ -341,15 +413,22 @@ pub fn run_update_helper(staged_app: &Path, old_pid: u32) -> Result<(), String> 
     let dest_str = dest.to_string_lossy().into_owned();
     let stage_str = staged_app.to_string_lossy().into_owned();
     let temp_dest = format!("{dest_str}.updating");
+    let shq = |s: &str| format!("'{}'", s.replace('\'', "'\\''"));
 
     // Copy to a sibling staging name first, then atomic-ish directory swap.
     let copy_script = format!(
-        "rm -rf '{temp_dest}' && ditto '{stage_str}' '{temp_dest}' && (rm -rf '{dest_str}.old' && mv '{dest_str}' '{dest_str}.old' || true) && mv '{temp_dest}' '{dest_str}' && rm -rf '{dest_str}.old'"
+        "rm -rf {} && ditto {} {} && (rm -rf {} && mv {} {} || true) && mv {} {} && rm -rf {}",
+        shq(&temp_dest),
+        shq(&stage_str),
+        shq(&temp_dest),
+        shq(&format!("{dest_str}.old")),
+        shq(&dest_str),
+        shq(&format!("{dest_str}.old")),
+        shq(&temp_dest),
+        shq(&dest_str),
+        shq(&format!("{dest_str}.old")),
     );
-    let needs_admin = !dest.parent().is_some_and(|p| {
-        // Test writability without touching protected directories.
-        false || unsafe { libc::geteuid() } == 0
-    }) && !is_writable_dir(dest.parent());
+    let needs_admin = unsafe { libc::geteuid() } != 0 && !is_writable_dir(dest.parent());
     let copied = if needs_admin {
         ffi::run_admin_shell(&copy_script)
     } else {
@@ -361,7 +440,13 @@ pub fn run_update_helper(staged_app: &Path, old_pid: u32) -> Result<(), String> 
 
     // Relaunch the updated app and pass takeover pid so it replaces this instance cleanly.
     let spawned = std::process::Command::new("/usr/bin/open")
-        .args(["-n", &dest_str, "--args", "--takeover-pid", &old_pid.to_string()])
+        .args([
+            "-n",
+            &dest_str,
+            "--args",
+            "--takeover-pid",
+            &old_pid.to_string(),
+        ])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())

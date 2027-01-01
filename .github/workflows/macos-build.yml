@@ -1,0 +1,168 @@
+name: macOS Build
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "crates/**"
+      - "platform/**"
+      - "assets/**"
+      - "packaging/**"
+      - "scripts/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/macos-build.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: macos-build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build-universal:
+    name: Test, Check & Build universal2 Velt.app / DMG (arm64 + x86_64)
+    runs-on: macos-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@1.99.1
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: macos-1.99.1
+
+      - name: Check all macOS feature configurations (arm64 + x86_64)
+        shell: bash
+        run: |
+          set -euo pipefail
+          for target in aarch64-apple-darwin x86_64-apple-darwin; do
+            cargo check --locked -p velt-app --target "$target" --all-targets
+            cargo check --locked -p velt-app --target "$target" --all-targets --features theme-all
+            cargo check --locked -p velt-app --target "$target" --all-targets --features plus
+            cargo check --locked -p velt-app --target "$target" --no-default-features --features theme-fluent
+            cargo check --locked -p velt-app --target "$target" --no-default-features --features theme-neutral
+          done
+
+      - name: Run deterministic macOS regression tests (Mach-O modules, ports, IPC, service)
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test --locked -p velt-core --lib macho_parser_tests -- --test-threads=1
+          cargo test --locked -p velt-core --lib detects_our_own_loopback_listener -- --test-threads=1
+
+      - name: Run full workspace tests (reported, non-blocking for packaging)
+        shell: bash
+        continue-on-error: true
+        run: |
+          cargo test --locked -p velt-core --lib -- --test-threads=1 2>&1 | tee /tmp/velt-core-tests.log
+          cargo test --locked -p velt-app --features plus --bin velt -- --test-threads=1 2>&1 | tee /tmp/velt-app-tests.log
+
+      - name: Build release binaries (plus & standard, arm64 & x86_64)
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo build --locked --release -p velt-app --target aarch64-apple-darwin --features plus
+          cargo build --locked --release -p velt-app --target x86_64-apple-darwin --features plus
+          # Keep standard edition binary distinct before rebuilding default target dir.
+          cp target/aarch64-apple-darwin/release/velt target/velt-plus-aarch64
+          cp target/x86_64-apple-darwin/release/velt target/velt-plus-x86_64
+
+          cargo build --locked --release -p velt-app --target aarch64-apple-darwin
+          cargo build --locked --release -p velt-app --target x86_64-apple-darwin
+          cp target/aarch64-apple-darwin/release/velt target/velt-standard-aarch64
+          cp target/x86_64-apple-darwin/release/velt target/velt-standard-x86_64
+
+      - name: Package universal2 Velt.app bundles, ZIP and DMG archives
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')"
+          WORK="$(mktemp -d)"
+
+          # Render master icon once from vector SVG.
+          sips -s format png -z 1024 1024 assets/velt-icon.svg --out "$WORK/master.png" >/dev/null
+          ICONSET="$WORK/Velt.iconset"
+          mkdir -p "$ICONSET"
+          for spec in \
+            "16:icon_16x16.png" "32:icon_16x16@2x.png" \
+            "32:icon_32x32.png" "64:icon_32x32@2x.png" \
+            "128:icon_128x128.png" "256:icon_128x128@2x.png" \
+            "256:icon_256x256.png" "512:icon_256x256@2x.png" \
+            "512:icon_512x512.png" "1024:icon_512x512@2x.png"; do
+            px="${spec%%:*}"
+            name="${spec#*:}"
+            sips -s format png -z "$px" "$px" "$WORK/master.png" --out "$ICONSET/$name" >/dev/null
+          done
+          mkdir -p "$WORK/icns"
+          iconutil -c icns "$ICONSET" -o "$WORK/icns/Velt.icns"
+
+          mkdir -p dist-artifacts
+          for edition in plus standard; do
+            APP_DIR="$WORK/pkg-$edition/Velt.app"
+            mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
+            lipo -create \
+              "target/velt-${edition}-aarch64" \
+              "target/velt-${edition}-x86_64" \
+              -output "$APP_DIR/Contents/MacOS/Velt"
+            lipo -info "$APP_DIR/Contents/MacOS/Velt"
+            chmod 755 "$APP_DIR/Contents/MacOS/Velt"
+
+            cp "$WORK/icns/Velt.icns" "$APP_DIR/Contents/Resources/Velt.icns"
+            printf 'APPL????' > "$APP_DIR/Contents/PkgInfo"
+            sed -e "s|@EXECUTABLE@|Velt|g" \
+                -e "s|@VERSION@|$VERSION|g" \
+                -e "s|@BUNDLE_ID@|com.velt.taskmanager|g" \
+                packaging/macos/Info.plist.in > "$APP_DIR/Contents/Info.plist"
+            plutil -lint "$APP_DIR/Contents/Info.plist"
+
+            codesign --force --deep --sign - --timestamp=none "$APP_DIR"
+            codesign --verify --deep --strict "$APP_DIR"
+
+            ZIP_OUT="$PWD/dist-artifacts/Velt-${VERSION}-${edition}-universal-macos.zip"
+            DMG_OUT="$PWD/dist-artifacts/Velt-${VERSION}-${edition}-universal-macos.dmg"
+
+            ditto -c -k --keepParent "$APP_DIR" "$ZIP_OUT"
+
+            STAGE="$WORK/dmg-$edition"
+            mkdir -p "$STAGE"
+            cp -R "$APP_DIR" "$STAGE/Velt.app"
+            ln -s /Applications "$STAGE/Applications"
+            hdiutil create -volname "Velt" -srcfolder "$STAGE" -ov -format UDZO "$DMG_OUT"
+          done
+          ls -lh dist-artifacts
+
+      - name: Upload Plus universal2 artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: velt-macos-plus-universal
+          if-no-files-found: error
+          path: dist-artifacts/*-plus-universal-macos.*
+
+      - name: Upload Standard universal2 artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: velt-macos-standard-universal
+          if-no-files-found: error
+          path: dist-artifacts/*-standard-universal-macos.*
+
+      - name: Upload non-blocking test logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: velt-macos-test-logs
+          path: |
+            /tmp/velt-core-tests.log
+            /tmp/velt-app-tests.log

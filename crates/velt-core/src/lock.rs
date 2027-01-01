@@ -428,7 +428,10 @@ mod tests {
     fn format_lock_error_maps_access_denied_to_chinese_message() {
         let msg = format_lock_error(&CoreError::Win32(ERROR_ACCESS_DENIED.0));
         assert!(msg.contains("权限不足"));
-        assert!(!msg.contains("Mac OS error 5"));
+        #[cfg(windows)]
+        assert!(!msg.contains("Windows error 5"));
+        #[cfg(target_os = "macos")]
+        assert!(!msg.contains("OS error 5"));
         let msg2 = format_lock_error(&CoreError::AccessDenied);
         assert!(msg2.contains("权限不足"));
     }

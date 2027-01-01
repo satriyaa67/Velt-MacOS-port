@@ -49,7 +49,10 @@ pub static ZH_CN: Strings = Strings {
 
         cat_app: "应用",
         cat_background: "后台进程",
-        cat_windows: "Mac OS 进程",
+        #[cfg(windows)]
+        cat_windows: "Windows 进程",
+        #[cfg(target_os = "macos")]
+        cat_windows: "macOS 进程",
         integrity_system: "系统",
         integrity_high: "高",
         integrity_medium: "中",
@@ -60,7 +63,10 @@ pub static ZH_CN: Strings = Strings {
 
         lock_type_window_app: "窗口应用",
         lock_type_background_window: "后台窗口",
-        lock_type_windows_service: "Mac OS 服务",
+        #[cfg(windows)]
+        lock_type_windows_service: "Windows 服务",
+        #[cfg(target_os = "macos")]
+        lock_type_windows_service: "macOS 服务",
         lock_type_critical_process: "关键进程",
         lock_type_process_image: "进程映像",
         lock_type_working_dir: "工作目录占用",
@@ -751,13 +757,19 @@ pub static ZH_CN: Strings = Strings {
         palette_theme_dark_desc: "切换到深色主题",
         palette_theme_light_desc: "切换到浅色主题",
         palette_run_desc: "运行新任务（支持管理员身份）",
-        palette_restart_explorer_desc: "重启 Mac OS 资源管理器 (explorer.exe)",
+        #[cfg(windows)]
+        palette_restart_explorer_desc: "重启 Windows 资源管理器 (explorer.exe)",
+        #[cfg(target_os = "macos")]
+        palette_restart_explorer_desc: "重启 Finder（macOS 桌面）",
         palette_tab_proc_cmd: "tab 进程",
         palette_tab_proc_desc: "跳转到进程列表",
         palette_tab_perf_cmd: "tab 性能",
         palette_tab_perf_desc: "跳转到性能与 GPU 监控",
         palette_tab_svc_cmd: "tab 服务",
-        palette_tab_svc_desc: "跳转到 Mac OS 服务",
+        #[cfg(windows)]
+        palette_tab_svc_desc: "跳转到 Windows 服务",
+        #[cfg(target_os = "macos")]
+        palette_tab_svc_desc: "跳转到 macOS 服务",
         palette_tab_users_cmd: "tab 用户",
         palette_tab_users_desc: "跳转到用户与会话",
         palette_tab_settings_cmd: "tab 设置",
@@ -860,8 +872,14 @@ pub static ZH_CN: Strings = Strings {
         btn_logoff: "注销",
     },
     ui_services: UiServicesStrings {
-        title: "Mac OS 服务",
+        #[cfg(windows)]
+        title: "Windows 服务",
+        #[cfg(target_os = "macos")]
+        title: "macOS 服务",
+        #[cfg(windows)]
         subtitle: "查看与控制本机系统服务（SCM）",
+        #[cfg(target_os = "macos")]
+        subtitle: "查看与控制本机 launchd 服务",
         running_suffix: " 运行中",
         btn_export_csv: "导出 CSV…",
         col_name: "名称",

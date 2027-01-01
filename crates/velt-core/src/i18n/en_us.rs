@@ -49,7 +49,10 @@ pub static EN_US: Strings = Strings {
 
         cat_app: "Apps",
         cat_background: "Background processes",
-        cat_windows: "Mac OS processes",
+        #[cfg(windows)]
+        cat_windows: "Windows processes",
+        #[cfg(target_os = "macos")]
+        cat_windows: "macOS processes",
         integrity_system: "System",
         integrity_high: "High",
         integrity_medium: "Medium",
@@ -60,7 +63,10 @@ pub static EN_US: Strings = Strings {
 
         lock_type_window_app: "App window",
         lock_type_background_window: "Background window",
-        lock_type_windows_service: "Mac OS service",
+        #[cfg(windows)]
+        lock_type_windows_service: "Windows service",
+        #[cfg(target_os = "macos")]
+        lock_type_windows_service: "macOS service",
         lock_type_critical_process: "Critical process",
         lock_type_process_image: "Process image",
         lock_type_working_dir: "Working directory",
@@ -751,13 +757,19 @@ pub static EN_US: Strings = Strings {
         palette_theme_dark_desc: "Switch to Dark theme",
         palette_theme_light_desc: "Switch to Light theme",
         palette_run_desc: "Run a new task (optional administrator elevation)",
-        palette_restart_explorer_desc: "Restart Mac OS Explorer (explorer.exe)",
+        #[cfg(windows)]
+        palette_restart_explorer_desc: "Restart Windows Explorer (explorer.exe)",
+        #[cfg(target_os = "macos")]
+        palette_restart_explorer_desc: "Restart Finder (macOS desktop)",
         palette_tab_proc_cmd: "tab processes",
         palette_tab_proc_desc: "Switch to Processes",
         palette_tab_perf_cmd: "tab performance",
         palette_tab_perf_desc: "Switch to Performance & GPU",
         palette_tab_svc_cmd: "tab services",
-        palette_tab_svc_desc: "Switch to Mac OS Services",
+        #[cfg(windows)]
+        palette_tab_svc_desc: "Switch to Windows Services",
+        #[cfg(target_os = "macos")]
+        palette_tab_svc_desc: "Switch to macOS Services",
         palette_tab_users_cmd: "tab users",
         palette_tab_users_desc: "Switch to Users & Sessions",
         palette_tab_settings_cmd: "tab settings",
@@ -860,8 +872,14 @@ pub static EN_US: Strings = Strings {
         btn_logoff: "Sign Out",
     },
     ui_services: UiServicesStrings {
-        title: "Mac OS Services",
-        subtitle: "Inspect and control local Mac OS services (SCM)",
+        #[cfg(windows)]
+        title: "Windows Services",
+        #[cfg(target_os = "macos")]
+        title: "macOS Services",
+        #[cfg(windows)]
+        subtitle: "Inspect and control local Windows services (SCM)",
+        #[cfg(target_os = "macos")]
+        subtitle: "Inspect and control local macOS services (launchd)",
         running_suffix: " running",
         btn_export_csv: "Export CSV...",
         col_name: "Name",

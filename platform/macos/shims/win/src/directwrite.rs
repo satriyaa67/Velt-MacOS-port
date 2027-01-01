@@ -1,6 +1,11 @@
 //! DirectWrite-compatible text formats and layouts backed by CoreText / NSFont.
 
-#![allow(non_snake_case, non_camel_case_types, non_upper_case_globals, dead_code)]
+#![allow(
+    non_snake_case,
+    non_camel_case_types,
+    non_upper_case_globals,
+    dead_code
+)]
 
 use crate::ffi::*;
 use std::cell::{Cell, OnceCell};
@@ -34,12 +39,17 @@ pub const DWRITE_FONT_WEIGHT_REGULAR: DWRITE_FONT_WEIGHT = DWRITE_FONT_WEIGHT(40
 pub const DWRITE_FONT_WEIGHT_SEMI_BOLD: DWRITE_FONT_WEIGHT = DWRITE_FONT_WEIGHT(600);
 pub const DWRITE_PARAGRAPH_ALIGNMENT_CENTER: DWRITE_PARAGRAPH_ALIGNMENT =
     DWRITE_PARAGRAPH_ALIGNMENT(2);
-pub const DWRITE_PARAGRAPH_ALIGNMENT_NEAR: DWRITE_PARAGRAPH_ALIGNMENT = DWRITE_PARAGRAPH_ALIGNMENT(0);
+pub const DWRITE_PARAGRAPH_ALIGNMENT_NEAR: DWRITE_PARAGRAPH_ALIGNMENT =
+    DWRITE_PARAGRAPH_ALIGNMENT(0);
+pub const DWRITE_PARAGRAPH_ALIGNMENT_FAR: DWRITE_PARAGRAPH_ALIGNMENT =
+    DWRITE_PARAGRAPH_ALIGNMENT(1);
 pub const DWRITE_TEXT_ALIGNMENT_CENTER: DWRITE_TEXT_ALIGNMENT = DWRITE_TEXT_ALIGNMENT(2);
 pub const DWRITE_TEXT_ALIGNMENT_LEADING: DWRITE_TEXT_ALIGNMENT = DWRITE_TEXT_ALIGNMENT(0);
 pub const DWRITE_TEXT_ALIGNMENT_TRAILING: DWRITE_TEXT_ALIGNMENT = DWRITE_TEXT_ALIGNMENT(1);
 pub const DWRITE_TRIMMING_GRANULARITY_CHARACTER: DWRITE_TRIMMING_GRANULARITY =
     DWRITE_TRIMMING_GRANULARITY(1);
+pub const DWRITE_TRIMMING_GRANULARITY_NONE: DWRITE_TRIMMING_GRANULARITY =
+    DWRITE_TRIMMING_GRANULARITY(0);
 pub const DWRITE_WORD_WRAPPING_NO_WRAP: DWRITE_WORD_WRAPPING = DWRITE_WORD_WRAPPING(1);
 pub const DWRITE_WORD_WRAPPING_WRAP: DWRITE_WORD_WRAPPING = DWRITE_WORD_WRAPPING(0);
 pub const DWRITE_FACTORY_TYPE_SHARED: DWRITE_FACTORY_TYPE = DWRITE_FACTORY_TYPE(0);
@@ -84,8 +94,11 @@ pub(crate) struct TextFormatData {
     #[allow(dead_code)]
     locale: String,
     weight: DWRITE_FONT_WEIGHT,
+    italic: bool,
     size: f32,
     wrap: Cell<bool>,
+    /// Stored SetTrimming options: (granularity, delimiter, delimiterCount); None = no trimming.
+    trim: Cell<Option<(i32, u32, u32)>>,
     paragraph_alignment: Cell<DWRITE_PARAGRAPH_ALIGNMENT>,
     font: OnceCell<usize>,
 }
@@ -103,19 +116,86 @@ impl TextFormatData {
         let &cached = self.font.get_or_init(|| {
             unsafe {
                 let cls = objc_getClass(b"NSFont\0".as_ptr().cast());
-                let sel = if self.family.to_ascii_lowercase().contains("mono") {
-                    sel_registerName(b"monospacedSystemFontOfSize:weight:\0".as_ptr().cast())
-                } else {
-                    sel_registerName(b"systemFontOfSize:weight:\0".as_ptr().cast())
-                };
                 let weight = match self.weight.0 {
                     w if w >= 600 => 0.30_f64,
                     w if w >= 500 => 0.23_f64,
                     _ => 0.0_f64,
                 };
-                let f: unsafe extern "C" fn(id, SEL, f64, f64) -> id =
-                    std::mem::transmute(objc_msgSend as *const ());
-                let nsfont = f(cls, sel, self.size as f64, weight);
+                let fam_trimmed = self.family.trim();
+                let fam_lc = fam_trimmed.to_ascii_lowercase();
+                let is_mono = fam_lc.contains("mono")
+                    || fam_lc == "consolas"
+                    || fam_lc.starts_with("cascadia");
+                let is_system = fam_lc.is_empty()
+                    || fam_lc == "segoe ui"
+                    || fam_lc == "system-ui"
+                    || fam_lc == ".sf ns";
+                let system_font = |mono: bool| -> id {
+                    let sel = if mono {
+                        sel_registerName(b"monospacedSystemFontOfSize:weight:\0".as_ptr().cast())
+                    } else {
+                        sel_registerName(b"systemFontOfSize:weight:\0".as_ptr().cast())
+                    };
+                    let f: unsafe extern "C" fn(id, SEL, f64, f64) -> id =
+                        std::mem::transmute(objc_msgSend as *const ());
+                    f(cls, sel, self.size as f64, weight)
+                };
+
+                let nsfont = if is_system {
+                    system_font(is_mono)
+                } else {
+                    // Honor the requested font family via NSFontManager (family + traits + weight).
+                    let mgr_cls = objc_getClass(b"NSFontManager\0".as_ptr().cast());
+                    let f0: unsafe extern "C" fn(id, SEL) -> id =
+                        std::mem::transmute(objc_msgSend as *const ());
+                    let manager = f0(
+                        mgr_cls,
+                        sel_registerName(b"sharedFontManager\0".as_ptr().cast()),
+                    );
+                    let mut resolved: id = std::ptr::null_mut();
+                    if !manager.is_null() {
+                        let fam_cf = cfstring_from_str(fam_trimmed);
+                        // NSFontItalicTrait = 1 << 0; NSFontManager weight scale 0..15 (5=regular, 9=bold).
+                        let traits: usize = if self.italic { 1 } else { 0 };
+                        let mgr_weight: isize = (((self.weight.0 as f64 - 100.0) * 14.0 / 900.0)
+                            .round() as isize)
+                            .clamp(1, 14);
+                        let f: unsafe extern "C" fn(id, SEL, id, usize, isize, f64) -> id =
+                            std::mem::transmute(objc_msgSend as *const ());
+                        resolved = f(
+                            manager,
+                            sel_registerName(
+                                b"fontWithFamily:traits:weight:size:\0".as_ptr().cast(),
+                            ),
+                            fam_cf as id,
+                            traits,
+                            mgr_weight,
+                            self.size as f64,
+                        );
+                        if !fam_cf.is_null() {
+                            CFRelease(fam_cf as CFTypeRef);
+                        }
+                    }
+                    if resolved.is_null() {
+                        let fname_cf = cfstring_from_str(fam_trimmed);
+                        let f: unsafe extern "C" fn(id, SEL, id, f64) -> id =
+                            std::mem::transmute(objc_msgSend as *const ());
+                        resolved = f(
+                            cls,
+                            sel_registerName(b"fontWithName:size:\0".as_ptr().cast()),
+                            fname_cf as id,
+                            self.size as f64,
+                        );
+                        if !fname_cf.is_null() {
+                            CFRelease(fname_cf as CFTypeRef);
+                        }
+                    }
+                    if resolved.is_null() {
+                        system_font(is_mono)
+                    } else {
+                        resolved
+                    }
+                };
                 CFRetain(nsfont as CFTypeRef) as usize
             }
         });
@@ -147,7 +227,7 @@ impl IDWriteFactory {
         fontfamilyname: PCWSTR,
         _fontcollection: Option<&IDWriteFontCollection>,
         fontweight: DWRITE_FONT_WEIGHT,
-        _fontstyle: DWRITE_FONT_STYLE,
+        fontstyle: DWRITE_FONT_STYLE,
         _fontstretch: DWRITE_FONT_STRETCH,
         fontsize: f32,
         localename: PCWSTR,
@@ -156,8 +236,10 @@ impl IDWriteFactory {
             family: pcwstr_string(fontfamilyname),
             locale: pcwstr_string(localename),
             weight: fontweight,
+            italic: fontstyle.0 != 0,
             size: fontsize,
             wrap: Cell::new(false),
+            trim: Cell::new(None),
             paragraph_alignment: Cell::new(DWRITE_PARAGRAPH_ALIGNMENT_NEAR),
             font: OnceCell::new(),
         })))
@@ -218,9 +300,18 @@ impl IDWriteTextFormat {
 
     pub unsafe fn SetTrimming(
         &self,
-        _trimmingoptions: &DWRITE_TRIMMING,
+        trimmingoptions: &DWRITE_TRIMMING,
         _trimmingsign: Option<&IDWriteInlineObject>,
     ) -> Result<()> {
+        if trimmingoptions.granularity.0 == 0 {
+            self.0.trim.set(None);
+        } else {
+            self.0.trim.set(Some((
+                trimmingoptions.granularity.0,
+                trimmingoptions.delimiter,
+                trimmingoptions.delimiterCount,
+            )));
+        }
         Ok(())
     }
 }
@@ -240,6 +331,8 @@ pub(crate) struct PositionedLine {
     pub width: f32,
     pub ascent: f32,
     pub descent: f32,
+    /// Offset to add to CTLine's string index to obtain a UTF-16 index in the layout text.
+    pub char_start: u32,
 }
 
 fn make_color_ref(color: crate::direct2d::D2D1_COLOR_F) -> CGColorRef {
@@ -276,11 +369,7 @@ fn make_attributed(
             (&raw const kCFTypeDictionaryKeyCallBacks).cast::<c_void>(),
             (&raw const kCFTypeDictionaryValueCallBacks).cast::<c_void>(),
         );
-        let attr = CFAttributedStringCreate(
-            kCFAllocatorDefault,
-            cf_text,
-            dict,
-        );
+        let attr = CFAttributedStringCreate(kCFAllocatorDefault, cf_text, dict);
         if !dict.is_null() {
             CFRelease(dict as CFTypeRef);
         }
@@ -297,13 +386,69 @@ fn line_metrics(line: CTLineRef) -> (f32, f32, f32, f32) {
         let mut ascent = 0.0_f64;
         let mut descent = 0.0_f64;
         let mut leading = 0.0_f64;
-        let width = CTLineGetTypographicBounds(
-            line,
-            &mut ascent,
-            &mut descent,
-            &mut leading,
-        );
+        let width = CTLineGetTypographicBounds(line, &mut ascent, &mut descent, &mut leading);
         (width as f32, ascent as f32, descent as f32, leading as f32)
+    }
+}
+
+/// Creates a CTLine for `text`, applying stored DirectWrite trimming options when enabled
+/// and the text overflows `max_width`. Returned reference is owned (+1) by the caller.
+unsafe fn create_line_with_optional_trim(
+    text: &str,
+    font: CTFontRef,
+    color: Option<crate::direct2d::D2D1_COLOR_F>,
+    paragraph: Option<CTParagraphStyleRef>,
+    max_width: f32,
+    trim: Option<(i32, u32, u32)>,
+) -> CTLineRef {
+    if text.is_empty() {
+        return std::ptr::null();
+    }
+    let attr = make_attributed(text, font, color, paragraph);
+    let full = CTLineCreateWithAttributedString(attr);
+    if !attr.is_null() {
+        CFRelease(attr as CFTypeRef);
+    }
+    if full.is_null() {
+        return std::ptr::null();
+    }
+    let full_width = line_metrics(full).0;
+    let Some((granularity, delimiter, _delimiter_count)) = trim else {
+        return full;
+    };
+    if granularity == 0 || full_width <= max_width || max_width <= 1.0 {
+        return full;
+    }
+    let sign_text = if delimiter != 0 {
+        char::from_u32(delimiter)
+            .map(|c| c.to_string())
+            .unwrap_or_else(|| "…".to_owned())
+    } else {
+        "…".to_owned()
+    };
+    let ell_attr = make_attributed(&sign_text, font, color, None);
+    let ell = if ell_attr.is_null() {
+        std::ptr::null()
+    } else {
+        CTLineCreateWithAttributedString(ell_attr)
+    };
+    if !ell_attr.is_null() {
+        CFRelease(ell_attr as CFTypeRef);
+    }
+    let trunc = if ell.is_null() {
+        std::ptr::null()
+    } else {
+        // kCTLineTruncationEnd = 1.
+        CTLineCreateTruncatedLine(full, max_width as f64, 1, ell)
+    };
+    if !ell.is_null() {
+        CFRelease(ell as CFTypeRef);
+    }
+    if trunc.is_null() {
+        full
+    } else {
+        CFRelease(full as CFTypeRef);
+        trunc
     }
 }
 
@@ -330,49 +475,103 @@ pub(crate) fn layout_lines(
     let align = d.text_alignment.get();
     if !fmt.wrap.get() {
         unsafe {
-            let text = d.text.split(['\r', '\n']).next().unwrap_or("");
-            if text.is_empty() {
-                return Vec::new();
+            // NO_WRAP still renders every '\n'-separated line (DirectWrite paragraph breaks),
+            // limited to the layout box height and aligned per paragraph_alignment (O-section4).
+            struct RawLine {
+                line: CTLineRef,
+                char_start: u32,
+                line_h: f32,
+                lw: f32,
+                ascent: f32,
+                descent: f32,
+                leading: f32,
             }
-            let attr = make_attributed(text, font, color, None);
-            let full = CTLineCreateWithAttributedString(attr);
-            CFRelease(attr as CFTypeRef);
-            if full.is_null() {
-                return Vec::new();
+            let mut raw: Vec<RawLine> = Vec::new();
+            let mut utf16_cursor: u32 = 0;
+            for part in d.text.split('\n') {
+                let clean = part.strip_suffix('\r').unwrap_or(part);
+                let char_start = utf16_cursor;
+                utf16_cursor = utf16_cursor.saturating_add(part.encode_utf16().count() as u32 + 1);
+                if clean.is_empty() {
+                    // Empty paragraph still consumes a line box of font height.
+                    let font_h = {
+                        let a = CTFontGetAscent(font) as f32;
+                        let dsc = CTFontGetDescent(font) as f32;
+                        let ld = CTFontGetLeading(font) as f32;
+                        (a + dsc + ld).max(fmt.size * 1.15)
+                    };
+                    raw.push(RawLine {
+                        line: std::ptr::null(),
+                        char_start,
+                        line_h: font_h,
+                        lw: 0.0,
+                        ascent: font_h * 0.8,
+                        descent: font_h * 0.2,
+                        leading: 0.0,
+                    });
+                    continue;
+                }
+                let line = create_line_with_optional_trim(
+                    clean,
+                    font,
+                    color,
+                    None,
+                    d.width,
+                    fmt.trim.get(),
+                );
+                if line.is_null() {
+                    continue;
+                }
+                let (lw, ascent, descent, leading) = line_metrics(line);
+                let line_h = (ascent + descent + leading).max(fmt.size * 1.15);
+                raw.push(RawLine {
+                    line,
+                    char_start,
+                    line_h,
+                    lw,
+                    ascent,
+                    descent,
+                    leading,
+                });
             }
-            let full_width = line_metrics(full).0;
-            let line = if full_width > d.width && d.width > 1.0 {
-                let ell_attr = make_attributed("…", font, color, None);
-                let ell = CTLineCreateWithAttributedString(ell_attr);
-                CFRelease(ell_attr as CFTypeRef);
-                let trunc = CTLineCreateTruncatedLine(full, d.width as f64, 1, ell);
-                if !ell.is_null() {
-                    CFRelease(ell as CFTypeRef);
+
+            // Keep lines that fit inside layout height (always allow the first line).
+            let mut kept: Vec<RawLine> = Vec::new();
+            let mut acc_h = 0.0_f32;
+            for r in raw {
+                if kept.is_empty() || acc_h + r.line_h <= d.height + 1.0 {
+                    acc_h += r.line_h;
+                    kept.push(r);
+                } else if !r.line.is_null() {
+                    CFRelease(r.line as CFTypeRef);
                 }
-                if trunc.is_null() {
-                    full
-                } else {
-                    CFRelease(full as CFTypeRef);
-                    trunc
+            }
+            let block_h = kept.iter().map(|r| r.line_h).sum::<f32>();
+            let palign = fmt.paragraph_alignment.get();
+            let block_top = if palign == DWRITE_PARAGRAPH_ALIGNMENT_CENTER {
+                (d.height - block_h).max(0.0) * 0.5
+            } else if palign == DWRITE_PARAGRAPH_ALIGNMENT_FAR {
+                (d.height - block_h).max(0.0)
+            } else {
+                0.0
+            };
+            let mut out = Vec::with_capacity(kept.len());
+            let mut top_cursor = block_top;
+            for r in kept {
+                if !r.line.is_null() {
+                    out.push(PositionedLine {
+                        line: OwnedLine(r.line),
+                        x: horizontal_offset(align, d.width, r.lw),
+                        baseline_from_top: top_cursor + r.ascent + r.leading * 0.5,
+                        width: r.lw,
+                        ascent: r.ascent,
+                        descent: r.descent,
+                        char_start: r.char_start,
+                    });
                 }
-            } else {
-                full
-            };
-            let (lw, ascent, descent, leading) = line_metrics(line);
-            let line_h = (ascent + descent + leading).max(fmt.size * 1.15);
-            let baseline = if fmt.paragraph_alignment.get() == DWRITE_PARAGRAPH_ALIGNMENT_CENTER {
-                (d.height - line_h) * 0.5 + ascent + leading * 0.5
-            } else {
-                ascent + leading * 0.5
-            };
-            return vec![PositionedLine {
-                line: OwnedLine(line),
-                x: horizontal_offset(align, d.width, lw),
-                baseline_from_top: baseline,
-                width: lw,
-                ascent,
-                descent,
-            }];
+                top_cursor += r.line_h;
+            }
+            return out;
         }
     }
 
@@ -439,6 +638,7 @@ pub(crate) fn layout_lines(
                     CFRetain(raw_line as CFTypeRef);
                     let (lw, ascent, descent, _) = line_metrics(raw_line);
                     let y_bottom = origins[i as usize].y;
+                    // CTLine from CTFramesetter returns string indices in full layout string.
                     out.push(PositionedLine {
                         line: OwnedLine(raw_line),
                         x: horizontal_offset(align, d.width, lw),
@@ -446,7 +646,53 @@ pub(crate) fn layout_lines(
                         width: lw,
                         ascent,
                         descent,
+                        char_start: 0,
                     });
+                }
+            }
+        }
+        // When trimming is enabled and text overflowed the frame vertically, append an
+        // ellipsis to the last visible line rather than silently dropping the remainder.
+        if let Some(trim_opts) = fmt.trim.get() {
+            let total_u16 = d.text.encode_utf16().count();
+            if let Some(last) = out.last() {
+                let r = CTLineGetStringRange(last.line.0);
+                if r.length > 0
+                    && (r.location + r.length) >= 0
+                    && (r.location + r.length) < total_u16 as isize
+                {
+                    let start_u16 = (r.location.max(0) as usize).min(total_u16);
+                    let u16s: Vec<u16> = d.text.encode_utf16().skip(start_u16).collect();
+                    let tail = String::from_utf16_lossy(&u16s);
+                    if !tail.is_empty() {
+                        let clean_tail = tail.replace(['\n', '\r'], " ");
+                        let new_line = create_line_with_optional_trim(
+                            &clean_tail,
+                            font,
+                            color,
+                            None,
+                            d.width,
+                            Some(trim_opts),
+                        );
+                        if !new_line.is_null() {
+                            let (lw, ascent, descent, _) = line_metrics(new_line);
+                            let baseline = last.baseline_from_top;
+                            let char_start = start_u16 as u32;
+                            if let Some(slot) = out.last_mut() {
+                                *slot = PositionedLine {
+                                    line: OwnedLine(new_line),
+                                    x: horizontal_offset(align, d.width, lw),
+                                    baseline_from_top: baseline,
+                                    width: lw,
+                                    ascent,
+                                    descent,
+                                    char_start,
+                                };
+                            } else {
+                                CFRelease(new_line as CFTypeRef);
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -509,7 +755,7 @@ impl IDWriteTextLayout {
     pub unsafe fn HitTestPoint(
         &self,
         pointx: f32,
-        _pointy: f32,
+        pointy: f32,
         istrailinghit: *mut BOOL,
         isinside: *mut BOOL,
         hittestmetrics: *mut DWRITE_HIT_TEST_METRICS,
@@ -527,38 +773,67 @@ impl IDWriteTextLayout {
             }
             return Ok(());
         }
-        unsafe {
-            let attr = make_attributed(&d.text, d.format.0.font(), None, None);
-            let line = CTLineCreateWithAttributedString(attr);
-            CFRelease(attr as CFTypeRef);
-            if line.is_null() {
-                return Ok(());
+        let lines = layout_lines(self, None);
+        if lines.is_empty() {
+            if !istrailinghit.is_null() {
+                unsafe { *istrailinghit = BOOL(0) };
             }
-            let lw = line_metrics(line).0;
-            let rel = pointx.clamp(0.0, lw.max(0.0));
-            let idx = CTLineGetStringIndexForPosition(
-                line,
+            if !isinside.is_null() {
+                unsafe { *isinside = BOOL(0) };
+            }
+            if !hittestmetrics.is_null() {
+                unsafe { *hittestmetrics = DWRITE_HIT_TEST_METRICS::default() };
+            }
+            return Ok(());
+        }
+        // Select the visual line containing pointy (or nearest line when outside vertically),
+        // honoring paragraph alignment, text alignment, and line x-offset.
+        let mut best_idx = 0usize;
+        let mut best_dist = f32::MAX;
+        for (i, l) in lines.iter().enumerate() {
+            let top = l.baseline_from_top - l.ascent;
+            let bottom = l.baseline_from_top + l.descent;
+            if pointy >= top && pointy <= bottom {
+                best_idx = i;
+                break;
+            }
+            let center = (top + bottom) * 0.5;
+            let dist = (pointy - center).abs();
+            if dist < best_dist {
+                best_dist = dist;
+                best_idx = i;
+            }
+        }
+        let l = &lines[best_idx];
+        unsafe {
+            let rel_x = (pointx - l.x).max(0.0);
+            let idx_local = CTLineGetStringIndexForPosition(
+                l.line.0,
                 CGPoint {
-                    x: rel as f64,
+                    x: rel_x as f64,
                     y: 0.0,
                 },
             )
-            .max(0) as u32;
-            CFRelease(line as CFTypeRef);
+            .max(0);
+            let mut secondary = 0.0_f64;
+            CTLineGetOffsetForStringIndex(l.line.0, idx_local, &mut secondary);
             if !istrailinghit.is_null() {
-                *istrailinghit = BOOL(0);
+                *istrailinghit = BOOL::from(secondary != 0.0);
             }
             if !isinside.is_null() {
-                *isinside = BOOL::from(pointx >= 0.0 && pointx <= lw);
+                let in_x = pointx >= l.x && pointx <= l.x + l.width;
+                let in_y = pointy >= (l.baseline_from_top - l.ascent)
+                    && pointy <= (l.baseline_from_top + l.descent);
+                *isinside = BOOL::from(in_x && in_y);
             }
             if !hittestmetrics.is_null() {
                 *hittestmetrics = DWRITE_HIT_TEST_METRICS {
-                    textPosition: idx,
-                    length: 0,
-                    left: 0.0,
-                    top: 0.0,
-                    width: lw,
-                    height: d.height,
+                    textPosition: l.char_start.saturating_add(idx_local as u32),
+                    length: if secondary != 0.0 { 1 } else { 0 },
+                    left: l.x,
+                    top: l.baseline_from_top - l.ascent,
+                    width: l.width,
+                    height: l.ascent + l.descent,
                 };
             }
         }

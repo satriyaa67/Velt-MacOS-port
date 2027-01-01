@@ -974,27 +974,25 @@ impl ID2D1RenderTarget {
     }
 
     pub unsafe fn PopLayer(&self) {
-        let (layer_ctx, layer_w, layer_h, layer_dpi, opacity) = {
+        // Keep `s` alive until the bitmap image is created and drawn, then let `Surface`
+        // Drop release `layer_ctx` exactly once (K2: previously s dropped at block end
+        // and we flushed / created image from freed ctx and released it a second time).
+        let s = {
             let mut surfaces = self.inner.surfaces.borrow_mut();
             if surfaces.len() <= 1 {
                 return;
             }
-            let s = surfaces.pop().unwrap();
-            (s.ctx, s.width, s.height, s.dpi, s.opacity)
+            surfaces.pop().unwrap()
         };
-        // Reconstruct a temporary non-owning handle to read the image before release.
+        let layer_ctx = s.ctx;
+        let opacity = s.opacity;
         unsafe {
             CGContextFlush(layer_ctx);
             let image = CGBitmapContextCreateImage(layer_ctx);
-            CGContextRelease(layer_ctx);
             if !image.is_null() {
-                if let Some((pctx, _, _, pdpi)) = self.current_surface_info() {
-                    let vw = self.logical_width(pctx, pdpi);
-                    let vh = self.logical_height(pctx, pdpi);
-                    let _ = (vw, vh);
-                    let logical_w = (self.logical_root_width()) as f32;
-                    let logical_h = (self.logical_root_height()) as f32;
-                    let _ = (pdpi, layer_w, layer_h, layer_dpi);
+                if let Some((pctx, _, _, _)) = self.current_surface_info() {
+                    let logical_w = self.logical_root_width();
+                    let logical_h = self.logical_root_height();
                     draw_image_logical(
                         pctx,
                         self.root_pixel_width(),
@@ -1014,6 +1012,7 @@ impl ID2D1RenderTarget {
                 CGImageRelease(image);
             }
         }
+        drop(s);
         if let Some((_, prev_aa)) = self.inner.layer_stack.borrow_mut().pop() {
             self.inner.text_aa.set(prev_aa);
         }

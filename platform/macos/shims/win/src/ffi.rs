@@ -328,6 +328,7 @@ unsafe extern "C" {
         leading: *mut f64,
     ) -> f64;
     pub fn CTLineGetStringIndexForPosition(line: CTLineRef, position: CGPoint) -> isize;
+    pub fn CTLineGetStringRange(line: CTLineRef) -> CFRange;
     pub fn CTLineGetOffsetForStringIndex(line: CTLineRef, charIndex: isize, secondaryOffset: *mut f64)
         -> f64;
 

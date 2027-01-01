@@ -749,7 +749,7 @@ impl fmt::Display for CoreError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             #[cfg(windows)]
-            Self::Win32(code) => write!(f, "Mac OS error {code}"),
+            Self::Win32(code) => write!(f, "Windows error {code}"),
             #[cfg(target_os = "macos")]
             Self::Win32(code) => write!(f, "OS error {code}"),
             Self::NtStatus(status) => write!(f, "NTSTATUS 0x{:08X}", *status as u32),

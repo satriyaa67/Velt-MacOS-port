@@ -283,11 +283,16 @@ fn ifeo_helper_retains_full_win32_codes_and_verification_stage() {
 #[test]
 fn ifeo_helper_failure_reports_the_stage_and_original_code() {
     use ElevatedHelperResult as H;
+    let no_code_msg: &str = if cfg!(windows) {
+        "Helper launch: no Windows error code"
+    } else {
+        "Helper launch: no OS error code"
+    };
     for (helper, stage) in [
         (H::Cancelled, "Helper launch: UAC cancelled (Win32 1223)"),
         (H::TimedOut, "Helper wait: timed out (WAIT_TIMEOUT 258)"),
         (H::LaunchFailed(2), "Helper launch: Win32 2"),
-        (H::LaunchFailed(0), "Helper launch: no Mac OS error code"),
+        (H::LaunchFailed(0), no_code_msg),
         (H::WaitFailed(6), "Helper wait: Win32 6"),
         (H::ExitCodeFailed(87), "Helper exit-code query: Win32 87"),
         (H::Exited(17), "Helper exit: 17 (0x00000011)"),

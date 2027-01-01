@@ -1,8 +1,7 @@
 //! Window geometry and topmost helpers using macOS Accessibility (AX) and CoreGraphics.
 
 use crate::CoreError;
-use std::ffi::{c_char, c_void};
-use std::sync::{Mutex, OnceLock};
+use std::ffi::c_void;
 
 #[link(name = "ApplicationServices", kind = "framework")]
 #[link(name = "Carbon", kind = "framework")]
@@ -111,7 +110,11 @@ fn ax_window_for_pid(pid: u32) -> Option<*mut c_void> {
             return None;
         }
         let mut val: *const c_void = std::ptr::null();
-        let status = AXUIElementCopyAttributeValue(app, cfstr("AXWindows"), &mut val);
+        let attr = cfstr("AXWindows");
+        let status = AXUIElementCopyAttributeValue(app, attr, &mut val);
+        if !attr.is_null() {
+            CFRelease(attr);
+        }
         CFRelease(app);
         if status != 0 || val.is_null() {
             return None;
@@ -149,19 +152,20 @@ fn cg_windows_for_pid(pid: u32) -> Vec<(u32, Option<String>, CGRect)> {
             return out;
         }
         let count = CFArrayGetCount(list);
-        let pid_key = cfstr("PID_PLACEHOLDER");
-        CFRelease(pid_key);
         for i in 0..count {
             let dict = CFArrayGetValueAtIndex(list, i) as *const c_void;
             if dict.is_null() {
                 continue;
             }
             let mut owner_pid: i32 = 0;
-            if kCGWindowOwnerPID.is_null() || !CFNumberGetValue(
-                CFDictionaryGetValue(dict, kCGWindowOwnerPID),
-                K_CF_NUMBER_INT_TYPE,
-                (&mut owner_pid as *mut i32).cast(),
-            ) || owner_pid != pid as i32 {
+            if kCGWindowOwnerPID.is_null()
+                || !CFNumberGetValue(
+                    CFDictionaryGetValue(dict, kCGWindowOwnerPID),
+                    K_CF_NUMBER_INT_TYPE,
+                    (&mut owner_pid as *mut i32).cast(),
+                )
+                || owner_pid != pid as i32
+            {
                 continue;
             }
             let mut layer: i32 = 1;
@@ -194,7 +198,10 @@ fn cg_windows_for_pid(pid: u32) -> Vec<(u32, Option<String>, CGRect)> {
                 let mut units = vec![0u16; len];
                 CFStringGetCharacters(
                     name_ref,
-                    CFRange { location: 0, length: len as isize },
+                    CFRange {
+                        location: 0,
+                        length: len as isize,
+                    },
                     units.as_mut_ptr(),
                 );
                 Some(String::from_utf16_lossy(&units))
@@ -212,76 +219,81 @@ pub fn find_main_window_for_pid(pid: u32) -> Option<isize> {
     wins.first().map(|w| w.0 as isize)
 }
 
-static TOPMOST: OnceLock<Mutex<std::collections::HashSet<u32>>> = OnceLock::new();
-
-pub fn is_window_topmost(pid: u32) -> bool {
-    TOPMOST
-        .get_or_init(|| Mutex::new(std::collections::HashSet::new()))
-        .lock()
-        .map(|s| s.contains(&pid))
-        .unwrap_or(false)
+pub fn is_window_topmost(_pid: u32) -> bool {
+    // Public AX/CG APIs do not expose NSWindow.level of other applications' windows,
+    // so report honestly false rather than a fabricated preference flag.
+    false
 }
 
 pub fn toggle_window_topmost(pid: u32) -> Result<bool, CoreError> {
-    // Cross-application NSWindow level cannot be changed via public AX API; own app windows are
-    // controlled through velt-win32's set_window_topmost. Keep window raise + per-PID preference.
-    let s = TOPMOST.get_or_init(|| Mutex::new(std::collections::HashSet::new()));
-    let mut guard = s.lock().unwrap_or_else(|e| e.into_inner());
-    let now_on = if guard.contains(&pid) {
-        guard.remove(&pid);
-        false
-    } else {
-        guard.insert(pid);
-        true
-    };
-    drop(guard);
+    // Cross-application NSWindow level cannot be changed via public AX API. Do not claim
+    // success via an in-memory PID set (which made UI show "always on top" when it was not).
+    if pid == 0 || find_main_window_for_pid(pid).is_none() {
+        return Err(CoreError::NotFound);
+    }
     if let Some(w) = ax_window_for_pid(pid) {
         unsafe {
-            AXUIElementPerformAction(w, cfstr("AXRaise"));
+            let action = cfstr("AXRaise");
+            AXUIElementPerformAction(w, action);
+            if !action.is_null() {
+                CFRelease(action);
+            }
             CFRelease(w);
         }
-        Ok(now_on)
-    } else {
-        Err(CoreError::AccessDenied)
     }
+    // Own application window levels are managed via velt-win32 set_window_topmost; here
+    // cross-process pinning is unsupported without a privileged helper/Accessibility override.
+    Err(CoreError::AccessDenied)
 }
 
 pub fn center_process_window(pid: u32) -> Result<(), CoreError> {
     let wins = cg_windows_for_pid(pid);
-    let size = wins
-        .first()
-        .map(|w| w.2.size)
-        .unwrap_or(CGSize { width: 800.0, height: 600.0 });
-    let mut screen_w = 1920.0;
-    let mut screen_h = 1080.0;
+    let size = wins.first().map(|w| w.2.size).unwrap_or(CGSize {
+        width: 800.0,
+        height: 600.0,
+    });
     unsafe extern "C" {
         fn CGMainDisplayID() -> u32;
-        fn CGDisplayPixelsWide(display: u32) -> usize;
-        fn CGDisplayPixelsHigh(display: u32) -> usize;
+        fn CGDisplayBounds(display: u32) -> CGRect;
     }
-    unsafe {
-        let d = CGMainDisplayID();
-        screen_w = CGDisplayPixelsWide(d) as f64;
-        screen_h = CGDisplayPixelsHigh(d) as f64;
-    }
+    // CGDisplayBounds is in points, matching CGWindow bounds and AXPosition (unlike pixels).
+    let screen = unsafe { CGDisplayBounds(CGMainDisplayID()) };
+    let screen_w = if screen.size.width > 0.0 {
+        screen.size.width
+    } else {
+        1920.0
+    };
+    let screen_h = if screen.size.height > 0.0 {
+        screen.size.height
+    } else {
+        1080.0
+    };
     let pos = CGPoint {
-        x: ((screen_w - size.width) * 0.5).max(0.0),
-        y: ((screen_h - size.height) * 0.5).max(0.0),
+        x: screen.origin.x + ((screen_w - size.width) * 0.5).max(0.0),
+        y: screen.origin.y + ((screen_h - size.height) * 0.5).max(0.0),
     };
     if let Some(w) = ax_window_for_pid(pid) {
         unsafe {
             let val = AXValueCreate(AX_VALUE_CGPOINT_TYPE, (&raw const pos).cast());
-            let st = AXUIElementSetAttributeValue(w, cfstr("AXPosition"), val);
+            let attr = cfstr("AXPosition");
+            let st = AXUIElementSetAttributeValue(w, attr, val);
+            if !attr.is_null() {
+                CFRelease(attr);
+            }
             if !val.is_null() {
                 CFRelease(val);
             }
-            AXUIElementPerformAction(w, cfstr("AXRaise"));
+            let raise = cfstr("AXRaise");
+            AXUIElementPerformAction(w, raise);
+            if !raise.is_null() {
+                CFRelease(raise);
+            }
             CFRelease(w);
             if st == 0 {
                 return Ok(());
             }
-            if st == -25204 {
-                // kAXErrorAPIDisabled (-25211) or error cannot complete; map APIDisabled -> AccessDenied
+            if st == -25211 {
+                // kAXErrorAPIDisabled (-25211): Accessibility permission not granted.
                 return Err(CoreError::AccessDenied);
             }
             return Err(CoreError::Win32((-st).unsigned_abs() as u32));

@@ -10,8 +10,17 @@ use std::path::Path;
 #[link(name = "Security", kind = "framework")]
 unsafe extern "C" {
     fn SecStaticCodeCreateWithPath(path: *const c_void, flags: u32, code: *mut *mut c_void) -> i32;
-    fn SecStaticCodeCheckValidityWithErrors(code: *const c_void, flags: u32, info: *mut *mut c_void) -> i32;
-    fn SecCodeCopySigningInformation(code: *const c_void, flags: u32, info: *mut *mut c_void) -> i32;
+    fn SecStaticCodeCheckValidityWithErrors(
+        code: *const c_void,
+        flags: u32,
+        requirement: *const c_void,
+        errors: *mut *mut c_void,
+    ) -> i32;
+    fn SecCodeCopySigningInformation(
+        code: *const c_void,
+        flags: u32,
+        info: *mut *mut c_void,
+    ) -> i32;
     fn SecCopyErrorMessageString(status: i32, reserved: *const c_void) -> *const c_void;
 }
 
@@ -33,9 +42,13 @@ fn check_path_anomaly(exe_path: &str, process_name: &str) -> Option<String> {
         "kernel_task" | "launchd" | "windowserver" | "finder" | "dock" | "loginwindow"
     );
     if core_name
-        && !(exe_path.starts_with("/System/") || exe_path.starts_with("/usr/") || exe_path.is_empty())
+        && !(exe_path.starts_with("/System/")
+            || exe_path.starts_with("/usr/")
+            || exe_path.is_empty())
     {
-        return Some(format!("System process name '{base}' running outside system directories"));
+        return Some(format!(
+            "System process name '{base}' running outside system directories"
+        ));
     }
     None
 }
@@ -65,7 +78,11 @@ pub fn verify_process_trust(exe_path: &str, process_name: &str) -> TrustReport {
         CFRelease(cf_path);
         if url.is_null() {
             msg_void0(pool, b"drain\0");
-            return TrustReport { status: SignatureStatus::Unknown, signer: None, path_anomaly };
+            return TrustReport {
+                status: SignatureStatus::Unknown,
+                signer: None,
+                path_anomaly,
+            };
         }
         let mut code: *mut c_void = std::ptr::null_mut();
         let create_status = SecStaticCodeCreateWithPath(url, 0, &mut code);
@@ -84,7 +101,8 @@ pub fn verify_process_trust(exe_path: &str, process_name: &str) -> TrustReport {
         }
 
         let mut err_info: *mut c_void = std::ptr::null_mut();
-        let validity = SecStaticCodeCheckValidityWithErrors(code, 0, &mut err_info);
+        let validity =
+            SecStaticCodeCheckValidityWithErrors(code, 0, std::ptr::null(), &mut err_info);
         let status = if validity == 0 {
             SignatureStatus::Verified
         } else if validity == ERR_SEC_CS_UNSIGNED {
@@ -96,7 +114,6 @@ pub fn verify_process_trust(exe_path: &str, process_name: &str) -> TrustReport {
                 if !desc.is_null() {
                     CFRelease(desc);
                 }
-                CFRelease(err_info);
                 s
             } else {
                 let s_ref = SecCopyErrorMessageString(validity, std::ptr::null());
@@ -112,30 +129,47 @@ pub fn verify_process_trust(exe_path: &str, process_name: &str) -> TrustReport {
             };
             SignatureStatus::Invalid(msg)
         };
+        if !err_info.is_null() {
+            CFRelease(err_info);
+        }
 
         let mut info_dict: *mut c_void = std::ptr::null_mut();
-        let signer = if SecCodeCopySigningInformation(code, 0, &mut info_dict) == 0 && !info_dict.is_null() {
-            let team_key = cfstring_from_str("TeamIdentifier");
-            let id_key = cfstring_from_str("Identifier");
-            let team = CFDictionaryGetValue(info_dict as *const c_void, team_key);
-            let ident = CFDictionaryGetValue(info_dict as *const c_void, id_key);
-            let team_s = if team.is_null() { String::new() } else { string_from_cfstring(team) };
-            let id_s = if ident.is_null() { String::new() } else { string_from_cfstring(ident) };
-            CFRelease(team_key);
-            CFRelease(id_key);
-            CFRelease(info_dict);
-            if !team_s.is_empty() && !id_s.is_empty() {
-                Some(format!("{team_s} ({id_s})"))
-            } else if !id_s.is_empty() {
-                Some(id_s)
-            } else if !team_s.is_empty() {
-                Some(team_s)
+        // kSecCSSigningInformation = 1 << 1: request detailed signing info (TeamIdentifier, etc.).
+        const K_SEC_CS_SIGNING_INFORMATION: u32 = 1 << 1;
+        let signer =
+            if SecCodeCopySigningInformation(code, K_SEC_CS_SIGNING_INFORMATION, &mut info_dict)
+                == 0
+                && !info_dict.is_null()
+            {
+                let team_key = cfstring_from_str("TeamIdentifier");
+                let id_key = cfstring_from_str("Identifier");
+                let team = CFDictionaryGetValue(info_dict as *const c_void, team_key);
+                let ident = CFDictionaryGetValue(info_dict as *const c_void, id_key);
+                let team_s = if team.is_null() {
+                    String::new()
+                } else {
+                    string_from_cfstring(team)
+                };
+                let id_s = if ident.is_null() {
+                    String::new()
+                } else {
+                    string_from_cfstring(ident)
+                };
+                CFRelease(team_key);
+                CFRelease(id_key);
+                CFRelease(info_dict);
+                if !team_s.is_empty() && !id_s.is_empty() {
+                    Some(format!("{team_s} ({id_s})"))
+                } else if !id_s.is_empty() {
+                    Some(id_s)
+                } else if !team_s.is_empty() {
+                    Some(team_s)
+                } else {
+                    None
+                }
             } else {
                 None
-            }
-        } else {
-            None
-        };
+            };
 
         CFRelease(code);
         msg_void0(pool, b"drain\0");

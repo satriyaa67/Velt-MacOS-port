@@ -250,18 +250,49 @@ fn client_phys_size(m: &MainState) -> (u32, u32) {
 }
 
 pub(crate) fn request_main_paint() {
-    if main_state().is_none() {
+    if main_state().is_none() || menu_modal_active() {
         return;
     }
     if !PAINT_PENDING.swap(true, Ordering::AcqRel) {
         dispatch_main(|| {
             PAINT_PENDING.store(false, Ordering::Release);
+            if menu_modal_active() {
+                return;
+            }
             with_main(|m| {
-                let mut h = m.handler.borrow_mut();
-                h.on_paint(m.hwnd);
+                // Never block on the handler RefCell: nested menu run loops can hold
+                // an active borrow on m.handler (K4 BorrowMutError / abort).
+                if let Ok(mut h) = m.handler.try_borrow_mut() {
+                    h.on_paint(m.hwnd);
+                }
             });
         });
     }
+}
+
+static MENU_MODAL_DEPTH: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+pub(crate) fn set_menu_modal_active(active: bool) {
+    if active {
+        MENU_MODAL_DEPTH.fetch_add(1, Ordering::AcqRel);
+        return;
+    }
+    let mut cur = MENU_MODAL_DEPTH.load(Ordering::Acquire);
+    while cur > 0 {
+        match MENU_MODAL_DEPTH.compare_exchange_weak(
+            cur,
+            cur - 1,
+            Ordering::AcqRel,
+            Ordering::Acquire,
+        ) {
+            Ok(_) => break,
+            Err(next) => cur = next,
+        }
+    }
+}
+
+pub(crate) fn menu_modal_active() -> bool {
+    MENU_MODAL_DEPTH.load(Ordering::Acquire) != 0
 }
 
 pub(crate) fn with_main<F: FnOnce(&MainState) -> R, R>(f: F) -> Option<R> {
@@ -318,32 +349,37 @@ fn handle_main_key_down(view: id, event: id) {
         return;
     }
 
-    if keycode == 0x33 {
+    let composing_ime = MARKED_TEXT.with(|t| t.borrow().values().any(|s| !s.is_empty()));
+    if keycode == 0x33 && !composing_ime {
         // Backspace -> WM_CHAR 0x08
         with_handler(|h| h.on_char(m.hwnd, '\u{8}'));
         request_main_paint();
         return;
     }
 
-    // Route printable and IME-composed text through NSTextInputContext when available so
-    // native macOS CJK input methods work; fall back to NSEvent characters directly.
-    let chars = unsafe {
-        let c = send_id0(event, "characters");
-        string_from_nsstring(c)
+    // Route every remaining key event through NSTextInputContext so native IME
+    // composition (Chinese/Japanese/Korean) starts from the very first keystroke (O1).
+    // Committed text arrives via NSTextInputClient `insertText:replacementRange:`.
+    let handled_by_input_context = unsafe {
+        let ctx = send_id0(view, "inputContext");
+        if !ctx.is_null() {
+            // SAFETY: NSTextInputContext handleEvent: returns BOOL indicating consumption.
+            send_bool1_id(ctx, "handleEvent:", event)
+        } else {
+            let f: unsafe extern "C" fn(id, SEL, id) = std::mem::transmute(objc_msgSend as *const ());
+            f(view, sel("interpretKeyEvents:"), nsarray_with_one(event));
+            true
+        }
     };
-    let has_marked = MARKED_TEXT.with(|t| t.borrow().get(&(view as usize)).is_some());
-    if !has_marked && !chars.is_empty() {
-        // Fast path for ASCII / direct key characters; preserves exact VK-then-char order.
+    if !handled_by_input_context {
+        let chars = unsafe {
+            let c = send_id0(event, "characters");
+            string_from_nsstring(c)
+        };
         for ch in chars.chars() {
             if !ch.is_control() {
                 with_handler(|h| h.on_char(m.hwnd, ch));
             }
-        }
-    } else {
-        // Use Cocoa text input context for CJK / complex IME composition.
-        unsafe {
-            let f: unsafe extern "C" fn(id, SEL, id) = std::mem::transmute(objc_msgSend as *const ());
-            f(view, sel("interpretKeyEvents:"), nsarray_with_one(event));
         }
     }
     request_main_paint();
@@ -390,9 +426,17 @@ fn update_main_cursor(m: &MainState, x: f32, y: f32) {
 
 // ---------- Objective-C classes for custom view, window delegate, timer target ----------
 
-fn ensure_classes() {
+pub(crate) fn ensure_classes() {
     static ONCE: OnceLock<()> = OnceLock::new();
     ONCE.get_or_init(|| unsafe {
+        // 0. Custom NSWindow subclass (borderless windows otherwise cannot become key)
+        let win_cls = objc_allocateClassPair(cls("NSWindow"), b"VeltMacWindow\0".as_ptr().cast(), 0);
+        if !win_cls.is_null() {
+            add_method(win_cls, "canBecomeKeyWindow", win_can_become_key as *const c_void, b"B@:\0");
+            add_method(win_cls, "canBecomeMainWindow", win_can_become_main as *const c_void, b"B@:\0");
+            objc_registerClassPair(win_cls);
+        }
+
         // 1. Custom NSView subclass
         let view_cls = objc_allocateClassPair(cls("NSView"), b"VeltMacView\0".as_ptr().cast(), 0);
         if !view_cls.is_null() {
@@ -465,6 +509,13 @@ fn ensure_classes() {
             objc_registerClassPair(status_cls);
         }
     });
+}
+
+extern "C" fn win_can_become_key(_w: id, _s: SEL) -> bool {
+    true
+}
+extern "C" fn win_can_become_main(_w: id, _s: SEL) -> bool {
+    true
 }
 
 extern "C" fn view_is_flipped(_v: id, _s: SEL) -> bool {
@@ -713,6 +764,7 @@ extern "C" fn view_set_marked(v: id, _s: SEL, text: id, _sel_range: NSRange, _re
     MARKED_TEXT.with(|t| {
         t.borrow_mut().insert(v as usize, s);
     });
+    request_main_paint();
 }
 
 extern "C" fn view_unmark(v: id, _s: SEL) {
@@ -983,20 +1035,22 @@ extern "C" fn timer_fired(_obj: id, _s: SEL, timer: id) {
             }
             return;
         }
-        if ANIM_ACTIVE.load(Ordering::Acquire) {
-            with_handler(|h| h.on_timer(m_hwnd_global()));
-            request_main_paint();
-        } else {
-            // Still run app maintenance timer at ~100ms cadence via counter below.
-            static TICK_MOD: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-            let n = TICK_MOD.fetch_add(1, Ordering::Relaxed);
-            if n % 6 == 0 {
+        if !menu_modal_active() {
+            if ANIM_ACTIVE.load(Ordering::Acquire) {
                 with_handler(|h| h.on_timer(m_hwnd_global()));
                 request_main_paint();
+            } else {
+                // Still run app maintenance timer at ~100ms cadence via counter below.
+                static TICK_MOD: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+                let n = TICK_MOD.fetch_add(1, Ordering::Relaxed);
+                if n % 6 == 0 {
+                    with_handler(|h| h.on_timer(m_hwnd_global()));
+                    request_main_paint();
+                }
             }
         }
     } else {
-        if CARET_ACTIVE.load(Ordering::Acquire) {
+        if CARET_ACTIVE.load(Ordering::Acquire) && !menu_modal_active() {
             with_handler(|h| h.on_caret_timer(m_hwnd_global()));
             request_main_paint();
         }
@@ -1092,6 +1146,7 @@ fn install_status_item(m: &mut MainState) {
             let icon = initial_app_icon();
             if !icon.is_null() {
                 send_void1_id(button, "setImage:", icon);
+                send_void0(icon, "release");
             }
         }
         m.status_item = item;
@@ -1106,14 +1161,30 @@ unsafe fn send_id1_f64(obj: id, name: &str, v: f64) -> id {
     }
 }
 
+/// Returns a +1 retained NSImage of the app bundle icon (caller owns a reference).
 fn initial_app_icon() -> id {
     unsafe {
         let exe = std::env::current_exe().unwrap_or_default();
-        let path = exe.to_string_lossy().into_owned();
+        // Pass the enclosing `.app` bundle (not Contents/MacOS/Velt) so AppKit returns
+        // the real bundle icon rather than the generic Unix executable icon.
+        let target = exe
+            .ancestors()
+            .find(|p| p.extension().is_some_and(|e| e == "app"))
+            .unwrap_or(&exe);
+        let path = target.to_string_lossy().into_owned();
         let ws = send_id0(cls("NSWorkspace"), "sharedWorkspace");
         let icon = send_id1_id(ws, "iconForFile:", nsstring_utf8(&path));
         if !icon.is_null() {
-            return icon;
+            let copied = send_id0(icon, "copy");
+            if !copied.is_null() {
+                send_void_cgsize(copied, "setSize:", CGSize { width: 18.0, height: 18.0 });
+                return copied;
+            }
+            let retained = send_id0(icon, "retain");
+            if !retained.is_null() {
+                send_void_cgsize(retained, "setSize:", CGSize { width: 18.0, height: 18.0 });
+            }
+            return retained;
         }
         std::ptr::null_mut()
     }
@@ -1147,10 +1218,28 @@ pub fn run_window<H: WindowHandler>(config: WindowConfig, handler: H) -> WinResu
         let work_w = if vf.size.width > 100.0 { vf.size.width } else { 1408.0 };
         let work_h = if vf.size.height > 100.0 { vf.size.height } else { sf.size.height.max(800.0) };
         let work_top_dip = sf.size.height - (vf.origin.y + vf.size.height);
-        let w_pt = (config.width.max(320) as f64).min(work_w.max(320.0));
-        let h_pt = (config.height.max(240) as f64).min(work_h.max(240.0));
+        // `get_window_bounds` saves physical pixels (`frame * scale`) with dpi = scale*96.
+        // Convert source physical pixels back to Cocoa points so Retina `--bounds`
+        // relaunch / takeover does not double the window size (O5).
+        let src_dpi = match config.source_dpi {
+            None => 96.0,
+            Some(0) => {
+                let sc = if screen.is_null() { 1.0 } else { send_f64_0(screen, "backingScaleFactor") };
+                (sc.max(1.0) * 96.0) as f64
+            }
+            Some(d) => d as f64,
+        };
+        let px_to_pt = 96.0 / src_dpi.max(1.0);
+        let min_w_pt = (config.min_width as f64).max(320.0);
+        let min_h_pt = (config.min_height as f64).max(240.0);
+        let w_pt = (config.width.max(1) as f64 * px_to_pt)
+            .max(min_w_pt)
+            .min(work_w.max(320.0));
+        let h_pt = (config.height.max(1) as f64 * px_to_pt)
+            .max(min_h_pt)
+            .min(work_h.max(240.0));
         let (raw_x, raw_y) = if let (Some(x), Some(y)) = (config.x, config.y) {
-            (x as f64, y as f64)
+            (x as f64 * px_to_pt, y as f64 * px_to_pt)
         } else {
             let x = vf.origin.x + ((vf.size.width - w_pt) * 0.5).max(0.0);
             let y = work_top_dip + ((work_h - h_pt) * 0.5).max(0.0);
@@ -1166,7 +1255,7 @@ pub fn run_window<H: WindowHandler>(config: WindowConfig, handler: H) -> WinResu
                 height: h_pt,
             },
         };
-        let win_alloc = send_id0(cls("NSWindow"), "alloc");
+        let win_alloc = send_id0(cls("VeltMacWindow"), "alloc");
         let win = send_init_window(win_alloc, init_rect, style, NS_BACKING_BUFFERED, false);
         if win.is_null() {
             return Err(WinError::from_hresult(windows::Win32::Foundation::E_FAIL));
@@ -1278,14 +1367,7 @@ pub fn run_window<H: WindowHandler>(config: WindowConfig, handler: H) -> WinResu
         );
 
         // Register Task Manager replacement shortcut (Ctrl+Shift+Esc) if enabled.
-        if velt_core::is_taskmgr_replaced() {
-            input_hotkey::register_raw_hotkey(
-                HWND(view as *mut c_void),
-                input_hotkey::TASKMGR_REPLACEMENT_HOTKEY_ID,
-                0x35,
-                1 << 9 | 1 << 12, // Shift + Control
-            );
-        }
+        set_taskmgr_replacement_hotkey(HWND(view as *mut c_void), velt_core::is_taskmgr_replaced());
 
         let hwnd = HWND(view as *mut c_void);
         with_handler(|h| h.on_create(hwnd, dpi));
@@ -1326,6 +1408,13 @@ fn dispatch_hotkey_event(hwnd: HWND, id: i32, cfg: Option<HotkeyConfig>) {
         with_handler(|h| h.on_global_hotkey(main_hwnd, id, hk));
     }
     request_main_paint();
+}
+
+pub fn set_taskmgr_replacement_hotkey(_hwnd: HWND, enabled: bool) {
+    let target = main_state()
+        .map(|m| m.hwnd)
+        .unwrap_or_else(|| HWND(std::ptr::null_mut()));
+    input_hotkey::set_taskmgr_replacement_hotkey(target, enabled);
 }
 
 pub fn init_dpi_awareness() {
@@ -2033,29 +2122,38 @@ fn nsimage_from_argb_pixels(pixels: &[u32], w: usize, h: usize, point_w: f64, po
                 bitmapInfo: u32,
             ) -> *mut c_void;
             fn CGBitmapContextCreateImage(ctx: *const c_void) -> *mut c_void;
+            fn CGBitmapContextGetData(ctx: *const c_void) -> *mut c_void;
             fn CGContextRelease(ctx: *const c_void);
             fn CGColorSpaceCreateDeviceRGB() -> *const c_void;
             fn CGColorSpaceRelease(cs: *const c_void);
             fn CGImageRelease(img: *const c_void);
         }
         // Repack 0xAARRGGBB -> premultiplied ARGB32 little (kCGImageAlphaPremultipliedFirst | 2<<12 = 8192).
-        let mut raw = vec![0u8; w * h * 4];
+        // Let CoreGraphics own the backing store (pass NULL data buffer) so the CGImage
+        // never references a Rust Vec that gets freed on return (K5 UAF).
+        let cs = CGColorSpaceCreateDeviceRGB();
+        let ctx = CGBitmapContextCreate(std::ptr::null_mut(), w, h, 8, w * 4, cs, 2 | 8192);
+        CGColorSpaceRelease(cs);
+        if ctx.is_null() {
+            return std::ptr::null_mut();
+        }
+        let data_ptr = CGBitmapContextGetData(ctx) as *mut u8;
+        if data_ptr.is_null() {
+            CGContextRelease(ctx);
+            return std::ptr::null_mut();
+        }
+        let out = std::slice::from_raw_parts_mut(data_ptr, w * h * 4);
+        out.fill(0);
         for (i, &p) in pixels.iter().take(w * h).enumerate() {
             let a = ((p >> 24) & 0xff) as u32;
             let r = (((p >> 16) & 0xff) * a / 255) as u8;
             let g = (((p >> 8) & 0xff) * a / 255) as u8;
             let b = ((p & 0xff) * a / 255) as u8;
             // Little-endian uint32 0xAARRGGBB -> bytes BB GG RR AA.
-            raw[i * 4] = b;
-            raw[i * 4 + 1] = g;
-            raw[i * 4 + 2] = r;
-            raw[i * 4 + 3] = a as u8;
-        }
-        let cs = CGColorSpaceCreateDeviceRGB();
-        let ctx = CGBitmapContextCreate(raw.as_mut_ptr().cast(), w, h, 8, w * 4, cs, 2 | 8192);
-        CGColorSpaceRelease(cs);
-        if ctx.is_null() {
-            return std::ptr::null_mut();
+            out[i * 4] = b;
+            out[i * 4 + 1] = g;
+            out[i * 4 + 2] = r;
+            out[i * 4 + 3] = a as u8;
         }
         let img = CGBitmapContextCreateImage(ctx);
         CGContextRelease(ctx);
@@ -2074,6 +2172,10 @@ fn nsimage_from_argb_pixels(pixels: &[u32], w: usize, h: usize, point_w: f64, po
             },
         );
         CGImageRelease(img);
+        if !nsimg.is_null() {
+            // Balance alloc/init (+1); NSStatusBarButton setImage: retains what it needs.
+            send_void0(nsimg, "autorelease");
+        }
         nsimg
     }
 }
@@ -2102,7 +2204,7 @@ pub fn update_tray_icon_metrics(
                 if ic.is_null() {
                     None
                 } else {
-                    send_void_cgsize(ic, "setSize:", CGSize { width: 18.0, height: 18.0 });
+                    // tray_image_cache takes ownership of the +1 retain from initial_app_icon().
                     m.tray_image_cache.borrow_mut().replace(ic);
                     Some(ic)
                 }

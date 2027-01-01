@@ -2677,7 +2677,13 @@ pub(crate) fn protection_badge(
     let signer = match prot.signer {
         ProtectionSigner::WinTcb => "WinTcb",
         ProtectionSigner::Antimalware => "Antimalware",
-        ProtectionSigner::Windows => "Mac OS",
+        ProtectionSigner::Windows => {
+            if cfg!(windows) {
+                "Windows"
+            } else {
+                "macOS"
+            }
+        }
         ProtectionSigner::Lsa => "Lsa",
         ProtectionSigner::WinSystem => "WinSystem",
         ProtectionSigner::CodeGen => "CodeGen",
